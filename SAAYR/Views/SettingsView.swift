@@ -14,6 +14,12 @@ struct SettingsView: View {
     /// have to know about each other.
     @AppStorage(MapPreferences.showsDiscoveredLandmarksKey)
     private var showsDiscoveredLandmarks = true
+    /// Read by `NearbyAlertManager`, which starts or stops geofencing to match.
+    @AppStorage(NotificationPreferences.nearbyCheckInAlertsKey)
+    private var nearbyCheckInAlerts = true
+    /// For whether "Always" location is granted — without it the toggle can be
+    /// on and still nothing fires, so the row says so.
+    @ObservedObject private var nearbyAlertManager = NearbyAlertManager.shared
     @State private var showWeb = false
     @State private var selectedURL: URL?
 
@@ -66,6 +72,51 @@ struct SettingsView: View {
                             .background(Color(UIColor.secondarySystemGroupedBackground))
                             .cornerRadius(12)
                             .padding(.horizontal)
+                        }
+
+                        // Notifications Section
+                        VStack(alignment: languageManager.currentLanguage == .english ? .leading : .trailing, spacing: 8) {
+                            Text(languageManager.text("settings.notifications"))
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(.secondary)
+                                .padding(.horizontal)
+
+                            VStack(spacing: 0) {
+                                ToggleSettingsRow(
+                                    icon: "location.circle.fill",
+                                    label: languageManager.text("settings.nearbyCheckInAlerts"),
+                                    gradient: [Color.orange, Color(hex: "#F59E0B")],
+                                    isOn: $nearbyCheckInAlerts
+                                )
+
+                                if nearbyCheckInAlerts && nearbyAlertManager.authorization != .authorizedAlways {
+                                    Divider()
+                                        .padding(.leading, 70)
+
+                                    Button {
+                                        nearbyAlertManager.requestAlwaysOrOpenSettings()
+                                    } label: {
+                                        HStack(spacing: 8) {
+                                            Text(languageManager.text("settings.nearbyCheckInAlertsNeedsAlways"))
+                                                .font(.system(size: 13))
+                                                .foregroundColor(.secondary)
+                                                .multilineTextAlignment(.leading)
+                                            Spacer()
+                                            Text(languageManager.text("settings.nearbyCheckInAlertsAllow"))
+                                                .font(.system(size: 15, weight: .semibold))
+                                                .foregroundColor(.blue)
+                                        }
+                                        .padding(.horizontal, 16)
+                                        .padding(.vertical, 12)
+                                    }
+                                }
+                            }
+                            .background(Color(UIColor.secondarySystemGroupedBackground))
+                            .cornerRadius(12)
+                            .padding(.horizontal)
+                        }
+                        .onChange(of: nearbyCheckInAlerts) { _ in
+                            NearbyAlertManager.shared.reconfigure()
                         }
 
                         // Privacy & Security Section

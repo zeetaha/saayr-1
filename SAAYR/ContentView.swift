@@ -9,6 +9,8 @@ struct ContentView: View {
     /// A tapped invite link lands here first — Groups lives behind the profile
     /// tab, so the tab has to move before the cover can open.
     @EnvironmentObject var invites: InviteLinkCoordinator
+    /// A tapped nearby check-in alert, waiting for the map tab to be shown.
+    @ObservedObject private var nearbyAlerts = NearbyAlertPush.shared
     @State private var showPVPPayment = false
     /// Mirrored into local state rather than read straight off the
     /// coordinator: an alert bound to a derived `Binding` gets dismissed by
@@ -63,8 +65,12 @@ struct ContentView: View {
         }
         // Checked on appear as well as on change: a link that cold-launches the
         // app can redeem before this view is in the hierarchy at all.
-        .onAppear { routeToInvitedGroup() }
+        .onAppear {
+            routeToInvitedGroup()
+            routeToNearbyAlert()
+        }
         .onChange(of: invites.pendingGroup?.id) { _ in routeToInvitedGroup() }
+        .onChange(of: nearbyAlerts.pending) { _ in routeToNearbyAlert() }
         .onChange(of: invites.failure) { message in
             guard let message else { return }
             inviteFailure = message
@@ -89,6 +95,13 @@ struct ContentView: View {
     private func routeToInvitedGroup() {
         guard invites.pendingGroup != nil else { return }
         router.show(.profile)
+    }
+
+    /// Only moves the tab. The map clears the request once it has opened the
+    /// card, since only the map knows when the place has loaded.
+    private func routeToNearbyAlert() {
+        guard nearbyAlerts.current != nil else { return }
+        router.show(.map)
     }
 
     private func safeAreaTop() -> CGFloat {

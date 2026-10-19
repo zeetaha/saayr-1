@@ -97,6 +97,10 @@ struct MapView: View {
 
     private let fraudStore = FraudEvidenceStore()
 
+    /// A tapped nearby check-in alert, waiting for its place to load.
+    @ObservedObject private var nearbyAlerts = NearbyAlertPush.shared
+    @State private var showNearbyAlertsPrimer = false
+
     /// Set in Settings. Hides landmarks the player has already found, which
     /// otherwise stay pinned for good and pile up as the count grows.
     @AppStorage(MapPreferences.showsDiscoveredLandmarksKey)
@@ -483,6 +487,21 @@ struct MapView: View {
             // with the server: pulls its record, replays anything it never
             // acknowledged.
             discoveries.load()
+            openNearbyAlert()
+        }
+        // Tried again whenever the pins change: a tap that cold-launched the
+        // app arrives long before the place it names has been fetched.
+        .onChange(of: nearbyAlerts.pending) { _ in openNearbyAlert() }
+        .onChange(of: locations.count) { _ in openNearbyAlert() }
+        .sheet(isPresented: $showNearbyAlertsPrimer) {
+            NearbyAlertsPrimerSheet(
+                isEnglish: languageManager.currentLanguage == .english,
+                onTurnOn: {
+                    showNearbyAlertsPrimer = false
+                    NearbyAlertManager.shared.requestAlwaysOrOpenSettings()
+                },
+                onNotNow: { showNearbyAlertsPrimer = false }
+            )
         }
         .bossFlow(
             destination: $bossDestination,
@@ -663,6 +682,38 @@ struct MapView: View {
                 zoom: 11
             )
             showAlert = true
+        }
+    }
+
+    /// Opens the card for the place a tapped alert named, once it's among the
+    /// pins. A grouped alert names none, and the map already centres on the
+    /// player by itself.
+    private func openNearbyAlert() {
+        guard let request = nearbyAlerts.current, !isDwelling else { return }
+        switch request {
+        case .area:
+            nearbyAlerts.clear()
+        case .location(let id):
+            guard let location = visibleLocations.first(where: { $0.id == id && !$0.isLandmark }) else { return }
+            nearbyAlerts.clear()
+            withAnimation(.easeInOut) {
+                focusOn = MapCameraFocus(latitude: location.latitude, longitude: location.longitude, zoom: 16)
+                selectedLocation = location
+            }
+        }
+    }
+
+    /// The "Always" explainer, after a first successful check-in. Waits out
+    /// the success banner so the two don't land on top of each other, and is
+    /// marked as shown the moment it appears — swiping it away counts as
+    /// "not now".
+    private func offerNearbyAlertsIfDue() {
+        guard NearbyAlertManager.shared.shouldOfferPrimer,
+              UIApplication.shared.applicationState == .active else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+            guard NearbyAlertManager.shared.shouldOfferPrimer else { return }
+            NearbyAlertManager.shared.markPrimerShown()
+            showNearbyAlertsPrimer = true
         }
     }
 
@@ -923,6 +974,8 @@ struct MapView: View {
                         message: location.isHiddenGem ? "Collected!" : "Check-in successful!"
                     )
                     print("✅ Check-in submitted successfully")
+                    NearbyAlertManager.shared.recordCheckIn(locationId: location.id)
+                    offerNearbyAlertsIfDue()
                     let oldKingId = selectedLocation?.king_user_id
                     let locId = selectedLocation?.id
                     let locName = selectedLocation?.name ?? ""

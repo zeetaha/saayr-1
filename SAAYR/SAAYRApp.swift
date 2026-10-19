@@ -19,12 +19,18 @@ class AppDelegate: NSObject, UIApplicationDelegate, MessagingDelegate, UNUserNot
                    didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey : Any]? = nil) -> Bool {
     FirebaseApp.configure()
     MapPreferences.registerDefaults()
+    NotificationPreferences.registerDefaults()
     // Push sounds live in Library/Sounds; fetches only what's missing or changed.
     NotificationSoundStore.sync()
-    
+
     // Set up messaging delegate
     Messaging.messaging().delegate = self
     UNUserNotificationCenter.current().delegate = self
+
+    // Here rather than with the rest of sign-in: iOS relaunches the app in
+    // the background to deliver a geofence entry, and only a location
+    // manager that exists by the end of launch receives it.
+    NearbyAlertManager.shared.activate()
 
     #if DEBUG
     // A tap that cold-launches the app is the case `didReceive` alone can't
@@ -132,7 +138,10 @@ func application(
     #if DEBUG
     NotificationLogger.acted(on: response)
     #endif
-    BossPush.handle(response.notification.request.content.userInfo)
+    let userInfo = response.notification.request.content.userInfo
+    if !NearbyAlertPush.handle(userInfo) {
+      BossPush.handle(userInfo)
+    }
     completionHandler()
   }
 }
@@ -190,6 +199,7 @@ struct SAAYRApp: App {
                 if authManager.authState == .authenticated {
                     setupHealthKit()
                     setupNotifications()
+                    NearbyAlertManager.shared.signedIn()
 
                     #if DEBUG
                     // TEMPORARY: holds the boss live-feed open while a boss
@@ -227,12 +237,14 @@ struct SAAYRApp: App {
             if state == .authenticated {
                 setupHealthKit()
                 setupNotifications()
+                NearbyAlertManager.shared.signedIn()
                 // A link tapped by a signed-out player waited through the
                 // whole phone-and-OTP flow to get here.
                 invites.redeemIfPending(isEnglish: languageManager.currentLanguage == .english)
             } else {
                 // User logged out — stop receiving HealthKit background wakes
                 HealthKitManager.shared.stopBackgroundDelivery()
+                NearbyAlertManager.shared.signedOut()
                 #if DEBUG
                 BossLiveFeedDebug.stop()
                 #endif

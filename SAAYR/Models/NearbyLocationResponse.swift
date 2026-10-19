@@ -433,6 +433,34 @@ final class LocationAPI {
         )
     }
     
+    /// The same endpoint for the nearby check-in alerts, minus what the map
+    /// layers on: no debounce, which would drop this call silently if the map
+    /// had just fetched, and no cache, so a background refresh never
+    /// overwrites the pins the map is showing.
+    func fetchNearbyForAlerts(
+        latitude: Double,
+        longitude: Double,
+        radiusKM: Int,
+        completion: @escaping ([NearbyLocationResponse]?) -> Void
+    ) {
+        let params: [String: Any] = [
+            "latitude": latitude,
+            "longitude": longitude,
+            "radius_km": radiusKM
+        ]
+        ServiceModel.shared.postRequest(endpoint: WebService.nearBy, parameters: params) { result in
+            guard case .success(let data) = result else {
+                completion(nil)
+                return
+            }
+            if let envelope = try? JSONDecoder().decode(NearbyAPIResponse.self, from: data) {
+                completion(envelope.locations)
+            } else {
+                completion(try? JSONDecoder().decode([NearbyLocationResponse].self, from: data))
+            }
+        }
+    }
+
     func clearNearbyCache() {
         cachedNearby = []
         cachedLandmarks = []

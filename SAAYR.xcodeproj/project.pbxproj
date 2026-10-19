@@ -304,7 +304,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "SAAYR reads your step count from HealthKit to validate activity-based challenges and ensure fair battle completion.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "SAAYR does not write health data. This string is required by Apple when the HealthKit entitlement is present.";
-				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Your location is used to show nearby merchants.";
+				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Allow \"Always\" so SAAYR can let you know when you're near a place you can check in, even when the app is closed.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "We need your location to show nearby merchants and allow check-ins.";
 				INFOPLIST_KEY_NSMotionUsageDescription = "SAAYR uses motion data to count your steps accurately in real time during activity.";
 				INFOPLIST_KEY_NSUserTrackingUsageDescription = "our data may be used to provide relevant rewards, measure campaign performance, and improve your experience with missions and offers in Saayr.";
@@ -351,7 +351,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "SAAYR reads your step count from HealthKit to validate activity-based challenges and ensure fair battle completion.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "SAAYR does not write health data. This string is required by Apple when the HealthKit entitlement is present.";
-				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Your location is used to show nearby merchants.";
+				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Allow \"Always\" so SAAYR can let you know when you're near a place you can check in, even when the app is closed.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "We need your location to show nearby merchants and allow check-ins.";
 				INFOPLIST_KEY_NSMotionUsageDescription = "SAAYR uses motion data to count your steps accurately in real time during activity.";
 				INFOPLIST_KEY_NSUserTrackingUsageDescription = "our data may be used to provide relevant rewards, measure campaign performance, and improve your experience with missions and offers in Saayr.";
@@ -457,7 +457,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "SAAYR reads your step count from HealthKit to validate activity-based challenges and ensure fair battle completion.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "SAAYR does not write health data. This string is required by Apple when the HealthKit entitlement is present.";
-				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Your location is used to show nearby merchants.";
+				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Allow \"Always\" so SAAYR can let you know when you're near a place you can check in, even when the app is closed.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "We need your location to show nearby merchants and allow check-ins.";
 				INFOPLIST_KEY_NSMotionUsageDescription = "SAAYR uses motion data to count your steps accurately in real time during activity.";
 				INFOPLIST_KEY_NSUserTrackingUsageDescription = "our data may be used to provide relevant rewards, measure campaign performance, and improve your experience with missions and offers in Saayr.";
