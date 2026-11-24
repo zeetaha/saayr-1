@@ -5,6 +5,10 @@ import SwiftUI
 struct ChallengesResponse: Decodable {
     let daily: ChallengeGroup
     let weekly: ChallengeGroup
+    /// Challenges created once in the portal that never reset: `expires` is
+    /// always null, and a completed one stays completed. Optional so the
+    /// screen still decodes against a backend that hasn't shipped the field.
+    var onetime: ChallengeGroup? = nil
     /// Present only while a boss is scheduled, live, or ended within the last
     /// 24 hours. Optional so the screen still decodes on a backend that hasn't
     /// shipped the field, and on the long stretches with no boss at all.
@@ -57,14 +61,16 @@ struct ChallengesView: View {
     @State private var response: ChallengesResponse? = nil
     @State private var isLoading = true
     @State private var errorMessage: String? = nil
+    @State private var oneTimeExpanded = false
     @State private var dailyExpanded = false
     @State private var weeklyExpanded = false
     @State private var dailyDeadline: Date? = nil
     @State private var weeklyDeadline: Date? = nil
     @State private var bossDestination: BossDestination? = nil
 
-    private let dailyColor  = Color(hex: "#7C3AED")
-    private let weeklyColor = Color(hex: "#F97316")
+    private let oneTimeColor = Color(hex: "#059669")
+    private let dailyColor   = Color(hex: "#7C3AED")
+    private let weeklyColor  = Color(hex: "#F97316")
 
     var body: some View {
         ZStack {
@@ -108,6 +114,13 @@ struct ChallengesView: View {
                                 .padding(.horizontal)
                             }
 
+                            // One-time challenges lead while any are still
+                            // open, and drop to the bottom once all are done.
+                            let oneTime = Self.activeOneTime(in: data)
+                            if let oneTime, oneTime.hasUnfinished {
+                                oneTimeSection(oneTime.group)
+                            }
+
                             challengeSection(
                                 title: "Daily Challenges",
                                 group: data.daily,
@@ -122,6 +135,10 @@ struct ChallengesView: View {
                                 deadline: weeklyDeadline,
                                 isExpanded: $weeklyExpanded
                             )
+
+                            if let oneTime, !oneTime.hasUnfinished {
+                                oneTimeSection(oneTime.group)
+                            }
                         }
                         Spacer(minLength: 100)
                     }
@@ -159,21 +176,38 @@ struct ChallengesView: View {
 
     // MARK: - Summary Cards
 
+    /// One-time (only when there are any), Daily, Weekly. Three across is too
+    /// narrow for "Daily Challenges", so the labels shorten when the one-time
+    /// card is there.
     private func summaryCards(data: ChallengesResponse) -> some View {
-        HStack(spacing: 14) {
+        let oneTime = Self.activeOneTime(in: data)
+        let compact = oneTime != nil
+        return HStack(spacing: compact ? 10 : 14) {
+            if let oneTime {
+                summaryCard(
+                    icon: "flag.checkered",
+                    label: "One-time",
+                    completed: oneTime.group.completed,
+                    total: oneTime.group.total,
+                    color: oneTimeColor,
+                    compact: true
+                )
+            }
             summaryCard(
                 icon: "clock",
-                label: "Daily Challenges",
+                label: compact ? "Daily" : "Daily Challenges",
                 completed: data.daily.completed,
                 total: data.daily.total,
-                color: dailyColor
+                color: dailyColor,
+                compact: compact
             )
             summaryCard(
                 icon: "trophy",
-                label: "Weekly Challenges",
+                label: compact ? "Weekly" : "Weekly Challenges",
                 completed: data.weekly.completed,
                 total: data.weekly.total,
-                color: weeklyColor
+                color: weeklyColor,
+                compact: compact
             )
         }
         .padding(.horizontal, 20)
@@ -181,27 +215,31 @@ struct ChallengesView: View {
 
     private func summaryCard(icon: String, label: String,
                              completed: Int, total: Int,
-                             color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
+                             color: Color, compact: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: compact ? 8 : 10) {
+            HStack(spacing: compact ? 4 : 6) {
                 Image(systemName: icon)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: compact ? 12 : 14, weight: .semibold))
                     .foregroundColor(.white.opacity(0.9))
                 Text(label)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(.white.opacity(0.9))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
 
             Text("\(completed)/\(total)")
-                .font(.system(size: 30, weight: .bold))
+                .font(.system(size: compact ? 26 : 30, weight: .bold))
                 .foregroundColor(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
 
             Text("Complete")
                 .font(.system(size: 13))
                 .foregroundColor(.white.opacity(0.85))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(18)
+        .padding(compact ? 14 : 18)
         .background(
             RoundedRectangle(cornerRadius: 18)
                 .fill(LinearGradient(
@@ -213,13 +251,45 @@ struct ChallengesView: View {
         .shadow(color: color.opacity(0.35), radius: 8, x: 0, y: 4)
     }
 
+    // MARK: - One-time
+
+    /// The one-time group, or nil when there's nothing to show — then the
+    /// section and its summary card are hidden rather than left empty.
+    /// Open challenges are listed first, so the one card shown before
+    /// "View N More" is one the player can still do.
+    private static func activeOneTime(in data: ChallengesResponse) -> (group: ChallengeGroup, hasUnfinished: Bool)? {
+        guard let group = data.onetime, !group.challenges.isEmpty else { return nil }
+        let open = group.challenges.filter { !$0.isCompleted }
+        let done = group.challenges.filter { $0.isCompleted }
+        let ordered = ChallengeGroup(
+            completed: group.completed,
+            total: group.total,
+            expires: nil,
+            expires_at: nil,
+            challenges: open + done
+        )
+        return (ordered, !open.isEmpty)
+    }
+
+    private func oneTimeSection(_ group: ChallengeGroup) -> some View {
+        challengeSection(
+            title: "One-time Challenges",
+            group: group,
+            accentColor: oneTimeColor,
+            deadline: nil,
+            isExpanded: $oneTimeExpanded,
+            neverResets: true
+        )
+    }
+
     // MARK: - Challenge Section
 
     @ViewBuilder
     private func challengeSection(title: String,
                                   group: ChallengeGroup, accentColor: Color,
                                   deadline: Date?,
-                                  isExpanded: Binding<Bool>) -> some View {
+                                  isExpanded: Binding<Bool>,
+                                  neverResets: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             // Section header
             HStack {
@@ -230,7 +300,18 @@ struct ChallengesView: View {
                     .font(.system(size: 20, weight: .bold))
                     .foregroundColor(.black)
                 Spacer()
-                if let deadline = deadline {
+                if neverResets {
+                    // One-time challenges have no reset to count down to.
+                    Text("No time limit")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(accentColor)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 20)
+                                .stroke(accentColor.opacity(0.4), lineWidth: 1)
+                        )
+                } else if let deadline = deadline {
                     CountdownText(
                         deadline: deadline,
                         isEnglish: languageManager.currentLanguage == .english,
@@ -490,7 +571,21 @@ private struct ChallengeCard: View {
                      xp_reward: 800, target_count: 500, current_count: 210,
                      status: "in_progress", progress_percentage: 42, completed_at: nil),
     ])
-    ChallengesView(previewData: ChallengesResponse(daily: mockDaily, weekly: mockWeekly))
+    let mockOneTime = ChallengeGroup(completed: 1, total: 3, expires: nil, expires_at: nil, challenges: [
+        APIChallenge(mission_id: 7, title: "Visit Diriyah",
+                     description: "Check in at At-Turaif at least once",
+                     xp_reward: 400, target_count: 1, current_count: 1,
+                     status: "completed", progress_percentage: 100, completed_at: "2025-01-01"),
+        APIChallenge(mission_id: 8, title: "Explore 5 districts",
+                     description: "Check in across 5 different Riyadh districts",
+                     xp_reward: 600, target_count: 5, current_count: 2,
+                     status: "in_progress", progress_percentage: 40, completed_at: nil),
+        APIChallenge(mission_id: 9, title: "First PVP win",
+                     description: "Win your first PVP battle",
+                     xp_reward: 250, target_count: 1, current_count: 0,
+                     status: "not_started", progress_percentage: 0, completed_at: nil),
+    ])
+    ChallengesView(previewData: ChallengesResponse(daily: mockDaily, weekly: mockWeekly, onetime: mockOneTime))
         .environmentObject(LanguageManager())
         .environmentObject(UserManager())
 }
