@@ -15,8 +15,20 @@ class LanguageManager: ObservableObject {
     }
     
     init() {
-        let savedLang = UserDefaults.standard.string(forKey: "selectedLanguage") ?? "en"
-        self.currentLanguage = Language(rawValue: savedLang) ?? .english
+        if let savedLang = UserDefaults.standard.string(forKey: "selectedLanguage"),
+           let language = Language(rawValue: savedLang) {
+            self.currentLanguage = language
+        } else {
+            // First launch follows the device language, then sticks. An
+            // existing install that never picked a language has been seeing
+            // English, so it stays English rather than flipping on update.
+            let defaults = UserDefaults.standard
+            let isExistingInstall = defaults.bool(forKey: "isAuthenticated") || defaults.bool(forKey: "hasSeenOnboarding")
+            let prefersArabic = Locale.preferredLanguages.first?.hasPrefix("ar") ?? false
+            let language: Language = (prefersArabic && !isExistingInstall) ? .arabic : .english
+            self.currentLanguage = language
+            UserDefaults.standard.set(language.rawValue, forKey: "selectedLanguage")
+        }
     }
     
     func toggleLanguage() {

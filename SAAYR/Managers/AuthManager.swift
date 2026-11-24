@@ -4,22 +4,102 @@ import Combine
 import Alamofire
 
 enum AuthState {
+    /// Entry screen: Join Saayr / Log in. Stands in for the third onboarding
+    /// screen until onboarding is designed.
     case onboarding
+    /// Sign Up – 01 or Log in – 01, depending on `AuthManager.intent`.
     case phoneEntry
     case otpVerification
+    /// Sign Up – 03 Name.
     case profileSetup
     case authenticated
     case pinFlow
+    /// Falcon name. Not in the new designs, but PvP, the map and the profile
+    /// all read `falcon_name`, so new accounts still set one.
     case petName
+    /// Sign Up – 04 Welcome.
+    case welcome
+    // Passcode log-in and reset. Nothing routes here any more; kept until the
+    // passcode screens are removed.
     case login
     case forgotPasscode
     case resetPasscode
     case resetOtp
 }
 
+/// Which way the player came in from the entry screen.
+enum AuthIntent {
+    case signUp
+    case logIn
+}
+
+enum PhoneFieldError: Equatable {
+    case invalidNumber
+    /// Log in with a number that has no account.
+    case notRegistered
+    case message(String)
+}
+
+enum InviteFieldError: Equatable {
+    case invalidCode
+    /// An invite code entered for a number that already has an account.
+    case existingAccount
+}
+
+enum CodeFieldError: Equatable {
+    case incorrect
+    case message(String)
+}
+
 class AuthManager: ObservableObject {
     @Published var authState: AuthState
-    @Published var phoneNumber: String = ""
+    @Published var phoneNumber: String = "" {
+        didSet {
+            // A session held back over an invite-code mismatch belongs to the
+            // number it was verified for.
+            if heldSession?.phone != phoneNumber { heldSession = nil }
+        }
+    }
+
+    // MARK: Sign-up / log-in flow state
+    @Published var intent: AuthIntent = .signUp
+    @Published var inviteCode: String = ""
+    @Published var phoneError: PhoneFieldError?
+    @Published var inviteError: InviteFieldError?
+    @Published var codeError: CodeFieldError?
+    @Published var nameError: String?
+    /// The server's reason an invite code couldn't be redeemed after sign-up.
+    @Published var inviteRedeemFailure: String?
+    /// Bumped whenever a new code is sent, so the verify screen restarts its
+    /// resend countdown.
+    @Published var codeSentAt = Date()
+
+    /// Tokens for an existing account whose number was verified with an
+    /// invite code still filled in. The phone screen shows "invite code is for
+    /// new accounts only"; once the code is cleared, these sign the player in
+    /// without a second SMS.
+    private var heldSession: HeldSession?
+    /// A number that verified as new. Lets Log in → "Join Saayr" go straight
+    /// to the name step without sending another code.
+    private var verifiedNewPhone: String?
+
+    private struct HeldSession {
+        let phone: String
+        let accessToken: String
+        let refreshToken: String
+        let expiresIn: TimeInterval
+        let userId: Int
+    }
+
+    /// The server accepts any letters and digits; anything shorter than four
+    /// or longer than twelve can't be one.
+    static func isPlausibleInviteCode(_ code: String) -> Bool {
+        (4...12).contains(code.count) && code.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
+    }
+
+    static func isValidPhone(_ digits: String) -> Bool {
+        digits.count == 9 && digits.hasPrefix("5")
+    }
     @Published var countryCode: String = "+966" // Saudi Arabia default
     @Published var otpCode: String = ""
     @Published var isLoading: Bool = false
@@ -38,11 +118,11 @@ class AuthManager: ObservableObject {
     
     
     init() {
-        // Check if user is already authenticated
+        // Signed out always starts on the entry screen (Join Saayr / Log in).
+        // The old onboarding slides are no longer shown; the new onboarding
+        // isn't designed yet and will slot in ahead of this screen.
         if UserDefaults.standard.bool(forKey: "isAuthenticated") {
             self.authState = .authenticated
-        } else if UserDefaults.standard.bool(forKey: "hasSeenOnboarding") {
-            self.authState = .phoneEntry
         } else {
             self.authState = .onboarding
         }
@@ -261,7 +341,7 @@ class AuthManager: ObservableObject {
     
     
     
-    func completeSignup(onSuccess: @escaping () -> Void) {
+    func completeSignup(onSuccess: @escaping () -> Void, onFailure: ((String) -> Void)? = nil) {
         guard !tempFullName.isEmpty else { return }
         guard tempEmail.isEmpty || tempEmail.contains("@") else { return }
         
@@ -327,17 +407,21 @@ class AuthManager: ObservableObject {
                             } else {
                                 self.errorMessage = "Unexpected response from server"
                                 print("❌ Error:", self.errorMessage ?? "")
+                                onFailure?(self.errorMessage ?? "")
                             }
                             
                         }
                     } catch {
                         self.errorMessage = error.localizedDescription
                         print("❌ Parsing Error:", error.localizedDescription)
+                        onFailure?(error.localizedDescription)
                     }
                     
                 case .failure(let error):
                     self.errorMessage = error.localizedDescription
                     print("❌ API Error:", error.localizedDescription)
+                    if error.responseCode == 403 { return }  // blocked: the alert handles it
+                    onFailure?(self.extractErrorMessage(from: error, forCode: false) ?? error.localizedDescription)
                 }
             }
         }
@@ -419,8 +503,315 @@ class AuthManager: ObservableObject {
         }
     }
     
+    // MARK: - Sign up / Log in
+
+    private var copy: AuthCopy {
+        AuthCopy(isEnglish: UserDefaults.standard.string(forKey: "selectedLanguage") != Language.arabic.rawValue)
+    }
+
+    func startSignUp() { begin(.signUp) }
+    func startLogIn() { begin(.logIn) }
+
+    private func begin(_ intent: AuthIntent) {
+        self.intent = intent
+        clearFieldErrors()
+        if intent == .logIn { inviteCode = "" }
+        withAnimation { authState = .phoneEntry }
+    }
+
+    /// Back from the phone screen.
+    func returnToEntry() {
+        clearFieldErrors()
+        withAnimation { authState = .onboarding }
+    }
+
+    /// Back from the code or name screen.
+    func returnToPhoneEntry() {
+        codeError = nil
+        nameError = nil
+        withAnimation { authState = .phoneEntry }
+    }
+
+    /// "Join Saayr" on Log in's not-registered state: same number, sign-up form.
+    func switchToSignUp() {
+        intent = .signUp
+        clearFieldErrors()
+    }
+
+    func clearFieldErrors() {
+        phoneError = nil
+        inviteError = nil
+        codeError = nil
+        nameError = nil
+        errorMessage = nil
+    }
+
+    /// Continue on the phone screen.
+    func submitPhone() {
+        guard !isLoading else { return }
+        phoneError = nil
+        inviteError = nil
+
+        guard Self.isValidPhone(phoneNumber) else {
+            phoneError = .invalidNumber
+            return
+        }
+        let code = intent == .signUp ? inviteCode : ""
+        if !code.isEmpty && !Self.isPlausibleInviteCode(code) {
+            inviteError = .invalidCode
+            return
+        }
+
+        if intent == .signUp {
+            // Already verified this number: no second SMS.
+            if let held = heldSession, held.phone == phoneNumber {
+                if code.isEmpty {
+                    finishSignIn(held)
+                } else {
+                    inviteError = .existingAccount
+                }
+                return
+            }
+            if verifiedNewPhone == phoneNumber {
+                withAnimation { authState = .profileSetup }
+                return
+            }
+        }
+
+        requestCode { [weak self] outcome in
+            guard let self else { return }
+            switch outcome {
+            case .sent:
+                self.codeError = nil
+                withAnimation { self.authState = .otpVerification }
+            case .failed(let status, let message):
+                self.phoneError = status == 422 ? .invalidNumber : .message(message)
+            case .blocked:
+                break
+            }
+        }
+    }
+
+    /// "Resend code" on the verify screen.
+    func resendCode() {
+        guard !isLoading else { return }
+        codeError = nil
+        requestCode { [weak self] outcome in
+            if case .failed(_, let message) = outcome {
+                self?.codeError = .message(message)
+            }
+        }
+    }
+
+    private enum CodeRequestOutcome {
+        case sent
+        case failed(status: Int?, message: String)
+        /// The blocked-account alert is already on its way from ServiceModel.
+        case blocked
+    }
+
+    private func requestCode(completion: @escaping (CodeRequestOutcome) -> Void) {
+        isLoading = true
+        otp = nil
+        ServiceModel.shared.postRequest(
+            endpoint: WebService.sendOtp,
+            parameters: ["phone_number": "966" + phoneNumber]
+        ) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.isLoading = false
+                switch result {
+                case .success(let data):
+                    // Staging returns the code in the body instead of texting it.
+                    if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                       let otp = json["otp"] as? String {
+                        self.otp = otp
+                    }
+                    self.codeSentAt = Date()
+                    completion(.sent)
+                case .failure(let error):
+                    if error.responseCode == 403 {
+                        completion(.blocked)
+                    } else if error.responseCode == 429 {
+                        completion(.failed(status: 429, message: self.copy.tooManyAttempts))
+                    } else {
+                        completion(.failed(
+                            status: error.responseCode,
+                            message: self.extractErrorMessage(from: error, forCode: false) ?? self.copy.somethingWentWrong
+                        ))
+                    }
+                }
+            }
+        }
+    }
+
+    /// Continue on the verify screen.
+    func verifyCode(_ code: String) {
+        guard !isLoading, code.count == OTPCodeField.length else { return }
+        isLoading = true
+        codeError = nil
+        let phone = phoneNumber
+
+        ServiceModel.shared.postRequest(
+            endpoint: WebService.verifyOtp,
+            parameters: ["phone_number": "966" + phone, "otp": code]
+        ) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.isLoading = false
+
+                switch result {
+                case .success(let data):
+                    guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                        self.codeError = .message(self.copy.somethingWentWrong)
+                        return
+                    }
+                    guard json["success"] as? Bool ?? false else {
+                        self.codeError = .incorrect
+                        return
+                    }
+
+                    if json["is_new_user"] as? Bool ?? false {
+                        self.verifiedNewPhone = phone
+                        switch self.intent {
+                        case .signUp:
+                            withAnimation { self.authState = .profileSetup }
+                        case .logIn:
+                            // The API can only tell after the code. Back to the
+                            // phone screen in its "Not Registered" state; its
+                            // Join Saayr button carries the number over.
+                            self.phoneError = .notRegistered
+                            withAnimation { self.authState = .phoneEntry }
+                        }
+                        return
+                    }
+
+                    guard let accessToken = json["access_token"] as? String,
+                          let userId = json["user_id"] as? Int else {
+                        self.codeError = .message(self.copy.somethingWentWrong)
+                        return
+                    }
+                    let session = HeldSession(
+                        phone: phone,
+                        accessToken: accessToken,
+                        refreshToken: json["refresh_token"] as? String ?? "",
+                        expiresIn: json["expires_in"] as? TimeInterval ?? 3600,
+                        userId: userId
+                    )
+                    if self.intent == .signUp && !self.inviteCode.isEmpty {
+                        // Invite codes are for new accounts only.
+                        self.heldSession = session
+                        self.inviteError = .existingAccount
+                        withAnimation { self.authState = .phoneEntry }
+                    } else {
+                        // Returning player: skip Name and Welcome.
+                        self.finishSignIn(session)
+                    }
+
+                case .failure(let error):
+                    switch error.responseCode {
+                    case 403:
+                        break
+                    case 400, 401, 422:
+                        self.codeError = .incorrect
+                    case 429:
+                        self.codeError = .message(self.copy.tooManyAttempts)
+                    default:
+                        self.codeError = .message(
+                            self.extractErrorMessage(from: error, forCode: false) ?? self.copy.somethingWentWrong
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private func finishSignIn(_ session: HeldSession) {
+        heldSession = nil
+        TokenManager.shared.saveTokens(
+            access: session.accessToken,
+            refresh: session.refreshToken,
+            expiresIn: session.expiresIn
+        )
+        UserModel.shared.saveUser(User(
+            email: "",
+            firstName: "",
+            lastName: "",
+            accessToken: session.accessToken,
+            refreshToken: session.refreshToken,
+            id: session.userId
+        ))
+        CustomLocation.shared.signedIn(phone: "966" + session.phone)
+        completeAuthentication()
+    }
+
+    /// Continue on the name screen: creates the account, then redeems the
+    /// invite code if one was given.
+    func submitName(_ name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !isLoading else { return }
+        nameError = nil
+        tempFullName = trimmed
+        tempEmail = ""
+
+        completeSignup(onSuccess: { [weak self] in
+            guard let self else { return }
+            self.verifiedNewPhone = nil
+            let code = self.inviteCode
+            guard !code.isEmpty else {
+                withAnimation { self.authState = .petName }
+                return
+            }
+            self.redeemInviteCode(code) {
+                withAnimation { self.authState = .petName }
+            }
+        }, onFailure: { [weak self] message in
+            self?.nameError = message
+        })
+    }
+
+    /// `use-referral-code` needs a signed-in player, so the code entered on
+    /// the phone screen is only checked here, after the account exists. A
+    /// failure doesn't stop sign-up; the flow shows the server's reason.
+    private func redeemInviteCode(_ code: String, then next: @escaping () -> Void) {
+        isLoading = true
+        var components = URLComponents(string: WebService.useReferralCode)
+        components?.queryItems = [URLQueryItem(name: "referral_code", value: code)]
+        let endpoint = components?.url?.absoluteString ?? WebService.useReferralCode
+
+        ServiceModel.shared.postRequestReportingBody(endpoint: endpoint) { [weak self] result, body, _ in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.isLoading = false
+                switch result {
+                case .success(let data):
+                    let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+                    if let success = json?["success"] as? Bool, !success {
+                        self.inviteRedeemFailure = json?["message"] as? String ?? self.copy.invalidInvite
+                    }
+                case .failure:
+                    self.inviteRedeemFailure = Self.serverMessage(in: body) ?? self.copy.invalidInvite
+                }
+                self.inviteCode = ""
+                next()
+            }
+        }
+    }
+
+    /// FastAPI puts a human-readable reason in `detail` (a string) or `message`.
+    private static func serverMessage(in body: Data?) -> String? {
+        guard let body,
+              let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else { return nil }
+        return (json["detail"] as? String) ?? (json["message"] as? String)
+    }
+
+    /// "Explore places near you" on the welcome screen.
+    func finishWelcome() {
+        completeAuthentication()
+    }
+
     // MARK: - Onboarding
-    
+
     func completeOnboarding() {
         UserDefaults.standard.set(true, forKey: "hasSeenOnboarding")
         withAnimation {
@@ -549,7 +940,7 @@ class AuthManager: ObservableObject {
                                     self.tempPetName = falconName
                                 }
                                 
-                                self.completeAuthentication()
+                                withAnimation { self.authState = .welcome }
                                 
                             } else {
                                 self.errorMessage = message
@@ -564,9 +955,9 @@ class AuthManager: ObservableObject {
                 case .failure(let error):
                     switch error.responseCode {
                     case 400:
-                        self.errorMessage = "Falcon name already taken. Please try another."
+                        self.errorMessage = self.copy.falconTaken
                     case 422:
-                        self.errorMessage = "Falcon name is not accepted. Use only letters and numbers — no spaces or special characters."
+                        self.errorMessage = self.copy.falconInvalid
                     default:
                         self.errorMessage = self.extractErrorMessage(from: error) ?? error.localizedDescription
                     }
@@ -628,9 +1019,13 @@ class AuthManager: ObservableObject {
         tempEmail = ""
         tempPetName = ""
         tempPetType = ""
-        
+        inviteCode = ""
+        intent = .signUp
+        verifiedNewPhone = nil
+        clearFieldErrors()
+
         withAnimation {
-            authState = .phoneEntry
+            authState = .onboarding
         }
     }
     
@@ -646,18 +1041,20 @@ class AuthManager: ObservableObject {
     
     // MARK: - Error Handling
     
-    private func extractErrorMessage(from error: AFError) -> String? {
+    /// `forCode` keeps the wording the code screens have always used for 400
+    /// and 422; other callers get a generic line for those.
+    private func extractErrorMessage(from error: AFError, forCode: Bool = true) -> String? {
         // Provide user-friendly messages based on error codes
         if let code = error.responseCode {
             switch code {
             case 400:
-                return "Invalid OTP. Please check your input."
+                return forCode ? "Invalid OTP. Please check your input." : copy.somethingWentWrong
             case 401:
                 return "Unauthorized. Please try again."
             case 403:
                 return "Your account has been blocked. Please contact support Info@saayr.sa"
             case 422:
-                return "Invalid OTP or phone number. Please try again."
+                return forCode ? "Invalid OTP or phone number. Please try again." : copy.somethingWentWrong
             case 429:
                 return "Too many attempts. Please try again later."
             case 500...599:

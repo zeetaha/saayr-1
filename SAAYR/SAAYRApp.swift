@@ -159,27 +159,41 @@ struct SAAYRApp: App {
     @StateObject private var invites = InviteLinkCoordinator()
 
     @Environment(\.scenePhase) private var scenePhase
+    @State private var showSplash = true
     @State private var trackingRequested = false
     @State private var notificationsEnabled = false
 
     var body: some Scene {
 
         WindowGroup {
-            Group {
-                if authManager.authState == .authenticated {
-                    ContentView()
-                        .environmentObject(invites)
-                        .environmentObject(languageManager)
-                        .environmentObject(userManager)
-                        .environmentObject(authManager)
-                        .environmentObject(router)
-                        .environment(\.layoutDirection, languageManager.currentLanguage == .arabic ? .rightToLeft : .leftToRight)
-                } else {
-                    AuthenticationFlow()
-                        .environmentObject(invites)
-                        .environmentObject(languageManager)
-                        .environmentObject(authManager)
-                        .environment(\.layoutDirection, languageManager.currentLanguage == .arabic ? .rightToLeft : .leftToRight)
+            ZStack {
+                Group {
+                    if authManager.authState == .authenticated {
+                        ContentView()
+                            .environmentObject(invites)
+                            .environmentObject(languageManager)
+                            .environmentObject(userManager)
+                            .environmentObject(authManager)
+                            .environmentObject(router)
+                            .environment(\.layoutDirection, languageManager.currentLanguage == .arabic ? .rightToLeft : .leftToRight)
+                    } else {
+                        AuthenticationFlow()
+                            .environmentObject(invites)
+                            .environmentObject(languageManager)
+                            .environmentObject(authManager)
+                            .environmentObject(router)
+                            .environment(\.layoutDirection, languageManager.currentLanguage == .arabic ? .rightToLeft : .leftToRight)
+                    }
+                }
+
+                // Plays once per cold launch, over whichever screen the app
+                // opens to.
+                if showSplash {
+                    SplashView(isArabic: languageManager.currentLanguage == .arabic) {
+                        withAnimation(.easeOut(duration: 0.25)) { showSplash = false }
+                    }
+                    .transition(.opacity)
+                    .zIndex(1)
                 }
             }
             .preferredColorScheme(.light)

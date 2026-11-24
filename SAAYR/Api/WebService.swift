@@ -42,6 +42,9 @@ class WebService {
     static var resetPasscode   = baseUrl + "auth/reset-passcode"
     static var authRefresh     = baseUrl + "auth/refresh"
     static var authLogout      = baseUrl + "auth/logout"
+    /// Redeems an invite (referral) code for the signed-in player, once per
+    /// account. Takes `referral_code` as a query parameter.
+    static var useReferralCode = baseUrl + "user/use-referral-code"
 
     // MARK: - Locations
     static var nearBy  = baseUrl + "locations/nearby"
