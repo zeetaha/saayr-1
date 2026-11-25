@@ -150,6 +150,10 @@ struct HomeView: View {
         // A boss push — scheduled, live or ended — means the boss moved while
         // the player was sitting on this screen, where nothing else would go
         // and look.
+        // An invite reward landed: the XP and level shown here are stale.
+        .onReceive(NotificationCenter.default.publisher(for: .xpBalanceChanged)) { _ in
+            userManager.fetchAllUserData()
+        }
         .onReceive(NotificationCenter.default.publisher(for: .bossBannerNeedsRefresh)) { _ in
             loadBossBanner()
         }

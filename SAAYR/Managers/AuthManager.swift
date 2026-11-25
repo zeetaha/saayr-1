@@ -52,9 +52,37 @@ enum PhoneFieldError: Equatable {
 }
 
 enum InviteFieldError: Equatable {
+    /// Not the shape of a code (eight letters and digits); caught on the phone.
     case invalidCode
     /// An invite code entered for a number that already has an account.
     case existingAccount
+    /// `complete-signup` turned the code down. Carries the server's `detail`.
+    case rejected(InviteRejection)
+}
+
+/// Why `complete-signup` refused an invite code. The server's `detail` is
+/// English only, so the known ones are mapped to copy in both languages.
+enum InviteRejection: Equatable {
+    case notFound
+    case ownCode
+    case alreadyUsed
+    case afterFirstCheckIn
+    case other(String)
+
+    init(detail: String) {
+        let text = detail.lowercased()
+        if text.contains("your own") { self = .ownCode }
+        else if text.contains("already used") { self = .alreadyUsed }
+        else if text.contains("first check-in") || text.contains("first check in") { self = .afterFirstCheckIn }
+        else if text.contains("invalid invite code") { self = .notFound }
+        else { self = .other(detail) }
+    }
+
+    /// Whether a 400's `detail` is about the invite code at all, rather than
+    /// the rest of the sign-up.
+    static func isAboutInviteCode(_ detail: String) -> Bool {
+        detail.lowercased().contains("invite code")
+    }
 }
 
 enum CodeFieldError: Equatable {
@@ -80,8 +108,6 @@ class AuthManager: ObservableObject {
     @Published var inviteError: InviteFieldError?
     @Published var codeError: CodeFieldError?
     @Published var nameError: String?
-    /// The server's reason an invite code couldn't be redeemed after sign-up.
-    @Published var inviteRedeemFailure: String?
     /// Bumped whenever a new code is sent, so the verify screen restarts its
     /// resend countdown.
     @Published var codeSentAt = Date()
@@ -103,10 +129,11 @@ class AuthManager: ObservableObject {
         let userId: Int
     }
 
-    /// The server accepts any letters and digits; anything shorter than four
-    /// or longer than twelve can't be one.
+    /// Every player's code is eight characters, A–Z and 0–9.
+    static let inviteCodeLength = 8
+
     static func isPlausibleInviteCode(_ code: String) -> Bool {
-        (4...12).contains(code.count) && code.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
+        code.count == inviteCodeLength && code.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
     }
 
     static func isValidPhone(_ digits: String) -> Bool {
@@ -353,7 +380,14 @@ class AuthManager: ObservableObject {
     
     
     
-    func completeSignup(onSuccess: @escaping () -> Void, onFailure: ((String) -> Void)? = nil) {
+    /// `onInviteRejected` gets the server's `detail` when the invite code was
+    /// the reason the account wasn't created (a 400 that names the code).
+    /// Nothing is saved in that case, so the same verified number can retry.
+    func completeSignup(
+        onSuccess: @escaping () -> Void,
+        onFailure: ((String) -> Void)? = nil,
+        onInviteRejected: ((String) -> Void)? = nil
+    ) {
         guard !tempFullName.isEmpty else { return }
         guard tempEmail.isEmpty || tempEmail.contains("@") else { return }
         
@@ -370,14 +404,17 @@ class AuthManager: ObservableObject {
         if !tempPasscode.isEmpty {
             parameters["passcode"] = tempPasscode
         }
-        
-        
-        
-        
-        ServiceModel.shared.postRequest(
+        // Optional: left out when the player skipped it. The server trims and
+        // ignores case, and refuses the whole sign-up if the code is bad.
+        let referralCode = inviteCode.trimmingCharacters(in: .whitespaces)
+        if !referralCode.isEmpty {
+            parameters["referral_code"] = referralCode
+        }
+
+        ServiceModel.shared.postRequestReportingBody(
             endpoint: WebService.completeSignup,
-            parameters: parameters,
-        ) { result in
+            parameters: parameters
+        ) { result, body, status in
             DispatchQueue.main.async {
                 self.isLoading = false
                 
@@ -430,10 +467,18 @@ class AuthManager: ObservableObject {
                     }
                     
                 case .failure(let error):
-                    self.errorMessage = error.localizedDescription
                     print("❌ API Error:", error.localizedDescription)
-                    if error.responseCode == 403 { return }  // blocked: the alert handles it
-                    onFailure?(self.extractErrorMessage(from: error, forCode: false) ?? error.localizedDescription)
+                    if status == 403 { return }  // blocked: the alert handles it
+                    if status == 400, let detail = Self.serverMessage(in: body),
+                       InviteRejection.isAboutInviteCode(detail), let onInviteRejected {
+                        onInviteRejected(detail)
+                        return
+                    }
+                    let message = Self.serverMessage(in: body)
+                        ?? self.extractErrorMessage(from: error, forCode: false)
+                        ?? error.localizedDescription
+                    self.errorMessage = message
+                    onFailure?(message)
                 }
             }
         }
@@ -609,7 +654,10 @@ class AuthManager: ObservableObject {
                 return
             }
             if verifiedNewPhone == phoneNumber {
-                if flow == .waitlist {
+                // Verified already, so no second code. Back here after the
+                // invite code was turned down, the name is known too: retry
+                // the sign-up straight from this screen.
+                if flow == .waitlist || !tempFullName.isEmpty {
                     createAccount()
                 } else {
                     withAnimation { authState = .profileSetup }
@@ -801,58 +849,30 @@ class AuthManager: ObservableObject {
         createAccount()
     }
 
-    /// Creates the account from `tempFullName` and the verified number, then
-    /// redeems the invite code if one was given, then the falcon name.
+    /// Creates the account from `tempFullName`, the verified number and the
+    /// invite code (sent with it, not redeemed afterwards), then the falcon
+    /// name.
     private func createAccount() {
         completeSignup(onSuccess: { [weak self] in
             guard let self else { return }
             self.verifiedNewPhone = nil
-            let code = self.inviteCode
-            guard !code.isEmpty else {
-                withAnimation { self.authState = .petName }
-                return
-            }
-            self.redeemInviteCode(code) {
-                withAnimation { self.authState = .petName }
-            }
+            self.inviteCode = ""
+            withAnimation { self.authState = .petName }
         }, onFailure: { [weak self] message in
             guard let self else { return }
-            // Shown on whichever screen asked: the code screen when the
-            // waitlist creates the account straight after verifying.
-            if self.authState == .otpVerification {
-                self.codeError = .message(message)
-            } else {
-                self.nameError = message
+            // Shown on whichever screen asked.
+            switch self.authState {
+            case .otpVerification: self.codeError = .message(message)
+            case .phoneEntry: self.phoneError = .message(message)
+            default: self.nameError = message
             }
+        }, onInviteRejected: { [weak self] detail in
+            guard let self else { return }
+            // Back to the field the code was typed in, to fix or clear it.
+            // The number stays verified, so retrying sends no new SMS.
+            self.inviteError = .rejected(InviteRejection(detail: detail))
+            withAnimation { self.authState = self.signUpFormState }
         })
-    }
-
-    /// `use-referral-code` needs a signed-in player, so the code entered on
-    /// the phone screen is only checked here, after the account exists. A
-    /// failure doesn't stop sign-up; the flow shows the server's reason.
-    private func redeemInviteCode(_ code: String, then next: @escaping () -> Void) {
-        isLoading = true
-        var components = URLComponents(string: WebService.useReferralCode)
-        components?.queryItems = [URLQueryItem(name: "referral_code", value: code)]
-        let endpoint = components?.url?.absoluteString ?? WebService.useReferralCode
-
-        ServiceModel.shared.postRequestReportingBody(endpoint: endpoint) { [weak self] result, body, _ in
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.isLoading = false
-                switch result {
-                case .success(let data):
-                    let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-                    if let success = json?["success"] as? Bool, !success {
-                        self.inviteRedeemFailure = json?["message"] as? String ?? self.copy.invalidInvite
-                    }
-                case .failure:
-                    self.inviteRedeemFailure = Self.serverMessage(in: body) ?? self.copy.invalidInvite
-                }
-                self.inviteCode = ""
-                next()
-            }
-        }
     }
 
     /// FastAPI puts a human-readable reason in `detail` (a string) or `message`.

@@ -7,9 +7,9 @@
 //  opening the app pre-launch with an active session. The root swaps it for
 //  the app as soon as `AppGate` says the app is open.
 //
-//  The name and invite code come from the profile (`referral_code` is the
-//  invite code). Share opens the native share sheet with the text from the
-//  Waitlist notes.
+//  The invite code comes from `GET /user/referral-info` (the profile's
+//  `referral_code` if that fails), the name from the profile. Share opens
+//  the native share sheet with the text from the Waitlist notes.
 //
 
 import SwiftUI
@@ -165,13 +165,19 @@ struct SpotReservedView: View {
     // MARK: Data
 
     private func loadProfile() {
+        ServiceModel.shared.getRequest(endpoint: WebService.referralInfo) { result in
+            guard case .success(let data) = result,
+                  let info = try? JSONDecoder().decode(ReferralInfoResponse.self, from: data)
+            else { return }
+            DispatchQueue.main.async { code = info.referral_code }
+        }
         ServiceModel.shared.getRequest(endpoint: WebService.profile) { result in
             guard case .success(let data) = result,
                   let profile = try? JSONDecoder().decode(UserProfileResponse.self, from: data)
             else { return }
             DispatchQueue.main.async {
                 if let fullName = profile.fullName, !fullName.isEmpty { name = fullName }
-                code = profile.referralCode
+                if code == nil { code = profile.referralCode }
             }
         }
     }

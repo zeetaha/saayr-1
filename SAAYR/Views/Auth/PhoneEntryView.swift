@@ -177,7 +177,7 @@ struct InviteCodeSection: View {
                                 let cleaned = String(
                                     newValue.uppercased()
                                         .filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
-                                        .prefix(12)
+                                        .prefix(AuthManager.inviteCodeLength)
                                 )
                                 guard cleaned != authManager.inviteCode else { return }
                                 authManager.inviteCode = cleaned
@@ -201,8 +201,12 @@ struct InviteCodeSection: View {
 
     private var errorText: String? {
         switch authManager.inviteError {
-        case .invalidCode: return copy.invalidInvite
+        case .invalidCode, .rejected(.notFound): return copy.invalidInvite
         case .existingAccount: return copy.inviteForNewAccounts
+        case .rejected(.ownCode): return copy.ownInviteCode
+        case .rejected(.alreadyUsed): return copy.inviteAlreadyUsed
+        case .rejected(.afterFirstCheckIn): return copy.inviteAfterCheckIn
+        case .rejected(.other(let detail)): return detail
         case nil: return nil
         }
     }

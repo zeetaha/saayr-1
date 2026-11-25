@@ -126,7 +126,10 @@ func application(
     #if DEBUG
     NotificationLogger.presented(notification)
     #endif
-    BossPush.handle(notification.request.content.userInfo)
+    let userInfo = notification.request.content.userInfo
+    if !InviteRewardPush.handle(userInfo) {
+      BossPush.handle(userInfo)
+    }
     completionHandler([.banner, .sound, .badge])
   }
   
@@ -139,7 +142,7 @@ func application(
     NotificationLogger.acted(on: response)
     #endif
     let userInfo = response.notification.request.content.userInfo
-    if !NearbyAlertPush.handle(userInfo) {
+    if !NearbyAlertPush.handle(userInfo), !InviteRewardPush.handle(userInfo) {
       BossPush.handle(userInfo)
     }
     completionHandler()

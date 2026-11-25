@@ -47,6 +47,10 @@ struct AuthCopy {
     var invalidPhone: String   { t("Invalid phone number. Please try again.", "رقم الجوال غير صحيح. تأكد منه لا هنت.") }
     var invalidInvite: String  { t("Check the code and try again.", "تأكد من الرمز وحاول مرة ثانية.") }
     var inviteForNewAccounts: String { t("Invite code is for new accounts only.", "رمز الدعوة للحسابات الجديدة بس.") }
+    var ownInviteCode: String  { t("You can’t use your own invite code.", "ما تقدر تستخدم رمز دعوتك.") }
+    var inviteAlreadyUsed: String { t("You’ve already used an invite code.", "سبق واستخدمت رمز دعوة.") }
+    var inviteAfterCheckIn: String { t("Invite codes only work before your first check-in.", "رمز الدعوة يشتغل قبل أول تشيك-إن بس.") }
+
     var notRegistered: String  { t("No account found. Check the number or join Saayr.", "ما لقينا حساب بهذا الرقم. تأكد منه أو انضم لسيّر.") }
 
     // MARK: Verify
@@ -104,9 +108,6 @@ struct AuthCopy {
           "هلا والله! حياك معي في سيّر💚\nاستكشف الرياض، جرّب التحديات، واكسب مكافآت حقيقية.\nاحجز مكانك: saayr.app/i/\(code) أو استخدم رمز دعوتي: \(code)")
     }
 
-    // MARK: Invite code that couldn't be applied after sign-up
-
-    var inviteNotAppliedTitle: String { t("Invite code not applied", "ما قدرنا نطبّق رمز الدعوة") }
     var ok: String             { t("OK", "تمام") }
 
     // MARK: Generic
