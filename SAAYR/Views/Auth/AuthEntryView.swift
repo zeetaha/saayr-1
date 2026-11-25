@@ -20,6 +20,8 @@ import SwiftUI
 struct AuthEntryView: View {
     @EnvironmentObject var authManager: AuthManager
     @EnvironmentObject var languageManager: LanguageManager
+    /// Pre-launch, Join and Log in lead into the waitlist instead.
+    @EnvironmentObject var appGate: AppGate
     @State private var legalPage: WebPage?
 
     private var isEnglish: Bool { languageManager.currentLanguage == .english }
@@ -108,7 +110,7 @@ struct AuthEntryView: View {
 
             VStack(spacing: 16) {
                 AuthPrimaryButton(title: copy.joinSaayr) {
-                    authManager.startSignUp()
+                    authManager.startSignUp(waitlist: appGate.isLocked)
                 }
 
                 HStack(spacing: 6) {
@@ -116,7 +118,7 @@ struct AuthEntryView: View {
                         .authText(.body)
                         .foregroundColor(AuthTheme.prompt)
                     Button(copy.logIn) {
-                        authManager.startLogIn()
+                        authManager.startLogIn(waitlist: appGate.isLocked)
                     }
                     .authText(.bodyBold)
                     .foregroundColor(AuthTheme.promptAction)
@@ -149,4 +151,5 @@ struct AuthEntryView: View {
     AuthEntryView()
         .environmentObject(AuthManager())
         .environmentObject(LanguageManager())
+        .environmentObject(AppGate())
 }

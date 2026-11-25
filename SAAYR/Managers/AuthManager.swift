@@ -19,6 +19,9 @@ enum AuthState {
     case petName
     /// Sign Up – 04 Welcome.
     case welcome
+    /// Waitlist – 02 User Info: name, phone and invite code on one screen.
+    /// Pre-launch only.
+    case waitlistInfo
     // Passcode log-in and reset. Nothing routes here any more; kept until the
     // passcode screens are removed.
     case login
@@ -31,6 +34,14 @@ enum AuthState {
 enum AuthIntent {
     case signUp
     case logIn
+}
+
+/// Which release phase the sign-in screens are serving, from `AppGate`.
+enum AuthFlow {
+    /// Sign Up / Log in → the app.
+    case launch
+    /// Pre-launch: join the waitlist / log in to it → Spot Reserved.
+    case waitlist
 }
 
 enum PhoneFieldError: Equatable {
@@ -63,6 +74,7 @@ class AuthManager: ObservableObject {
 
     // MARK: Sign-up / log-in flow state
     @Published var intent: AuthIntent = .signUp
+    @Published var flow: AuthFlow = .launch
     @Published var inviteCode: String = ""
     @Published var phoneError: PhoneFieldError?
     @Published var inviteError: InviteFieldError?
@@ -509,14 +521,23 @@ class AuthManager: ObservableObject {
         AuthCopy(isEnglish: UserDefaults.standard.string(forKey: "selectedLanguage") != Language.arabic.rawValue)
     }
 
-    func startSignUp() { begin(.signUp) }
-    func startLogIn() { begin(.logIn) }
+    /// "Join Saayr" on the entry screen. Pre-launch that's the waitlist.
+    func startSignUp(waitlist: Bool = false) { begin(.signUp, waitlist: waitlist) }
+    /// "Log in" on the entry screen. Pre-launch that's the waitlist log in.
+    func startLogIn(waitlist: Bool = false) { begin(.logIn, waitlist: waitlist) }
 
-    private func begin(_ intent: AuthIntent) {
+    private func begin(_ intent: AuthIntent, waitlist: Bool) {
         self.intent = intent
+        flow = waitlist ? .waitlist : .launch
         clearFieldErrors()
         if intent == .logIn { inviteCode = "" }
-        withAnimation { authState = .phoneEntry }
+        withAnimation { authState = signUpFormState }
+    }
+
+    /// Where sign-up details are entered: the phone screen, or pre-launch the
+    /// combined name + phone screen.
+    private var signUpFormState: AuthState {
+        flow == .waitlist && intent == .signUp ? .waitlistInfo : .phoneEntry
     }
 
     /// Back from the phone screen.
@@ -529,13 +550,28 @@ class AuthManager: ObservableObject {
     func returnToPhoneEntry() {
         codeError = nil
         nameError = nil
-        withAnimation { authState = .phoneEntry }
+        withAnimation { authState = signUpFormState }
     }
 
-    /// "Join Saayr" on Log in's not-registered state: same number, sign-up form.
+    /// "Join Saayr" on Log in's not-registered state: same number, sign-up
+    /// form (pre-launch, the waitlist form, which still needs a name).
     func switchToSignUp() {
         intent = .signUp
         clearFieldErrors()
+        if flow == .waitlist {
+            withAnimation { authState = .waitlistInfo }
+        }
+    }
+
+    /// Continue on the waitlist form: name, then the same checks and code as
+    /// the phone screen. The account is created straight after the code.
+    func submitWaitlistInfo(name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !isLoading else { return }
+        nameError = nil
+        tempFullName = trimmed
+        tempEmail = ""
+        submitPhone()
     }
 
     func clearFieldErrors() {
@@ -573,7 +609,11 @@ class AuthManager: ObservableObject {
                 return
             }
             if verifiedNewPhone == phoneNumber {
-                withAnimation { authState = .profileSetup }
+                if flow == .waitlist {
+                    createAccount()
+                } else {
+                    withAnimation { authState = .profileSetup }
+                }
                 return
             }
         }
@@ -675,7 +715,12 @@ class AuthManager: ObservableObject {
                         self.verifiedNewPhone = phone
                         switch self.intent {
                         case .signUp:
-                            withAnimation { self.authState = .profileSetup }
+                            if self.flow == .waitlist {
+                                // The name was taken with the phone number.
+                                self.createAccount()
+                            } else {
+                                withAnimation { self.authState = .profileSetup }
+                            }
                         case .logIn:
                             // The API can only tell after the code. Back to the
                             // phone screen in its "Not Registered" state; its
@@ -702,7 +747,7 @@ class AuthManager: ObservableObject {
                         // Invite codes are for new accounts only.
                         self.heldSession = session
                         self.inviteError = .existingAccount
-                        withAnimation { self.authState = .phoneEntry }
+                        withAnimation { self.authState = self.signUpFormState }
                     } else {
                         // Returning player: skip Name and Welcome.
                         self.finishSignIn(session)
@@ -753,7 +798,12 @@ class AuthManager: ObservableObject {
         nameError = nil
         tempFullName = trimmed
         tempEmail = ""
+        createAccount()
+    }
 
+    /// Creates the account from `tempFullName` and the verified number, then
+    /// redeems the invite code if one was given, then the falcon name.
+    private func createAccount() {
         completeSignup(onSuccess: { [weak self] in
             guard let self else { return }
             self.verifiedNewPhone = nil
@@ -766,7 +816,14 @@ class AuthManager: ObservableObject {
                 withAnimation { self.authState = .petName }
             }
         }, onFailure: { [weak self] message in
-            self?.nameError = message
+            guard let self else { return }
+            // Shown on whichever screen asked: the code screen when the
+            // waitlist creates the account straight after verifying.
+            if self.authState == .otpVerification {
+                self.codeError = .message(message)
+            } else {
+                self.nameError = message
+            }
         })
     }
 
@@ -940,7 +997,13 @@ class AuthManager: ObservableObject {
                                     self.tempPetName = falconName
                                 }
                                 
-                                withAnimation { self.authState = .welcome }
+                                if self.flow == .waitlist {
+                                    // Signed in pre-launch: the root shows
+                                    // Spot Reserved.
+                                    self.completeAuthentication()
+                                } else {
+                                    withAnimation { self.authState = .welcome }
+                                }
                                 
                             } else {
                                 self.errorMessage = message
@@ -1021,6 +1084,7 @@ class AuthManager: ObservableObject {
         tempPetType = ""
         inviteCode = ""
         intent = .signUp
+        flow = .launch
         verifiedNewPhone = nil
         clearFieldErrors()
 

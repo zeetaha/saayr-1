@@ -78,6 +78,32 @@ struct AuthCopy {
     var startExploring: String { t("Start exploring and earning", "حسابك صار جاهز، سيّر واكسب") }
     var explorePlaces: String  { t("Explore places near you", "سيّر على الأماكن القريبة منك") }
 
+    // MARK: Waitlist (pre-launch)
+
+    var yourName: String       { t("Your name", "عرفنا عليك") }
+    var yourPhone: String      { t("Your phone number", "رقم جوالك") }
+
+    func spotReservedTitle(_ name: String) -> String {
+        let first = name.split(separator: " ").first.map(String.init) ?? ""
+        return first.isEmpty
+            ? t("You’re in 👋", "مكانك محفوظ 👋")
+            : t("You’re in, \(first) 👋", "مكانك محفوظ يا \(first) 👋")
+    }
+    var spotReservedBody: String { t("You’re one of the first to try Saayr\nWe’ll text you when we launch.",
+                                     "أنت من أوائل اللي بيجربون سيّر\nوبتوصلك رسالة على رقمك عند الإطلاق.") }
+    var bringFriends: String   { t("Bring your friends along", "خل اللي حولك يسيّرون معك") }
+    var inviteThem: String     { t("Invite them, earn points on their first visit.", "شاركهم الدعوة، وتكسب نقاط مع أول زيارة لهم.") }
+    var share: String          { t("Share", "شارك") }
+    var copied: String         { t("Copied", "تم النسخ") }
+    var copyCode: String       { t("Copy invite code", "انسخ رمز الدعوة") }
+    var followUs: String       { t("Follow us", "تابعنا على حساباتنا") }
+
+    /// The share sheet text, from the Waitlist notes. Follows the app language.
+    func shareMessage(code: String) -> String {
+        t("Hey! Join me on Saayr💚\nExplore Riyadh, take on challenges, earn real rewards.\nSave your spot: saayr.app/i/\(code) or use my invite code: \(code)",
+          "هلا والله! حياك معي في سيّر💚\nاستكشف الرياض، جرّب التحديات، واكسب مكافآت حقيقية.\nاحجز مكانك: saayr.app/i/\(code) أو استخدم رمز دعوتي: \(code)")
+    }
+
     // MARK: Invite code that couldn't be applied after sign-up
 
     var inviteNotAppliedTitle: String { t("Invite code not applied", "ما قدرنا نطبّق رمز الدعوة") }

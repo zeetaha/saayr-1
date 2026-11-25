@@ -45,6 +45,10 @@ enum AuthTheme {
     static let pillBorder     = Color(light: "#DAEEEC", dark: "#12423F")
     static let pillLabel      = Color(light: "#527472", dark: "#C5D0D0")
     static let pattern        = Color(hex: "#005854")
+    /// Spot Reserved's "Bring your friends along" card and its code pill.
+    static let inviteCard       = Color(light: "#D9F2F0", dark: "#11423F")
+    static let inviteCardBorder = Color(light: "#DAEEEC", dark: "#12423F")
+    static let invitePillBorder = Color(light: "#D9F2F0", dark: "#11423F")
 
     // MARK: Metrics (the frames are 393 × 852)
 
@@ -71,7 +75,9 @@ enum AuthTextStyle {
     case titleBold     // 20 / 28
     case titleMedium   // 20 / 28
     case title2Medium  // 18 / 24
+    case title2Bold    // 18 / 24
     case body          // 16 / 24
+    case bodyMedium    // 16 / 24
     case bodyBold      // 16 / 24
     case caption       // 14 / 20
     case captionMedium // 14 / 20
@@ -82,8 +88,8 @@ enum AuthTextStyle {
         switch self {
         case .h2Bold: return 24
         case .titleBold, .titleMedium: return 20
-        case .title2Medium: return 18
-        case .body, .bodyBold: return 16
+        case .title2Medium, .title2Bold: return 18
+        case .body, .bodyBold, .bodyMedium: return 16
         case .caption, .captionMedium, .captionBold: return 14
         case .caption2: return 12
         }
@@ -91,8 +97,8 @@ enum AuthTextStyle {
 
     var weight: Font.Weight {
         switch self {
-        case .h2Bold, .titleBold, .bodyBold, .captionBold: return .bold
-        case .titleMedium, .title2Medium, .captionMedium: return .medium
+        case .h2Bold, .titleBold, .title2Bold, .bodyBold, .captionBold: return .bold
+        case .titleMedium, .title2Medium, .bodyMedium, .captionMedium: return .medium
         case .body, .caption, .caption2: return .regular
         }
     }
@@ -101,7 +107,7 @@ enum AuthTextStyle {
         switch self {
         case .h2Bold: return 32
         case .titleBold, .titleMedium: return 28
-        case .title2Medium, .body, .bodyBold: return 24
+        case .title2Medium, .title2Bold, .body, .bodyBold, .bodyMedium: return 24
         case .caption, .captionMedium, .captionBold, .caption2: return 20
         }
     }

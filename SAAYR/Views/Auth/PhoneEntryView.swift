@@ -25,15 +25,24 @@ struct PhoneEntryView: View {
     var body: some View {
         AuthScaffold(onBack: { authManager.returnToEntry() }) {
             VStack(alignment: .leading, spacing: 32) {
-                Text(isSignUp ? copy.signUpTitle : copy.logInTitle)
-                    .authText(.titleBold)
-                    .foregroundColor(AuthTheme.brand)
-                    .frame(maxWidth: .infinity)
-                    .multilineTextAlignment(.center)
+                // The waitlist log in has no title, just the number.
+                if authManager.flow == .launch {
+                    Text(isSignUp ? copy.signUpTitle : copy.logInTitle)
+                        .authText(.titleBold)
+                        .foregroundColor(AuthTheme.brand)
+                        .frame(maxWidth: .infinity)
+                        .multilineTextAlignment(.center)
+                }
 
                 VStack(alignment: .leading, spacing: 16) {
                     phoneSection
-                    if isSignUp { inviteSection }
+                    if isSignUp {
+                        InviteCodeSection(
+                            showsField: $showsInviteField,
+                            focus: $inviteFocused,
+                            onSubmit: primaryAction
+                        )
+                    }
                 }
             }
             .animation(.easeOut(duration: 0.2), value: authManager.phoneError)
@@ -102,60 +111,6 @@ struct PhoneEntryView: View {
         }
     }
 
-    // MARK: Invite code
-
-    private var inviteSection: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Button {
-                showsInviteField = true
-                inviteFocused = true
-            } label: {
-                Text(copy.haveInviteCode)
-                    .authText(.captionBold)
-                    .foregroundColor(AuthTheme.link)
-            }
-            .buttonStyle(.plain)
-
-            if showsInviteField {
-                VStack(alignment: .leading, spacing: 8) {
-                    AuthTextField(
-                        placeholder: copy.invitePlaceholder,
-                        text: Binding(
-                            get: { authManager.inviteCode },
-                            set: { newValue in
-                                let cleaned = String(
-                                    newValue.uppercased()
-                                        .filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
-                                        .prefix(12)
-                                )
-                                guard cleaned != authManager.inviteCode else { return }
-                                authManager.inviteCode = cleaned
-                                authManager.inviteError = nil
-                            }
-                        ),
-                        hasError: authManager.inviteError != nil,
-                        focus: $inviteFocused,
-                        autocapitalization: .characters,
-                        submitLabel: .continue,
-                        onSubmit: primaryAction
-                    )
-                    if let error = inviteErrorText {
-                        AuthFieldError(text: error)
-                    }
-                }
-                .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-        }
-    }
-
-    private var inviteErrorText: String? {
-        switch authManager.inviteError {
-        case .invalidCode: return copy.invalidInvite
-        case .existingAccount: return copy.inviteForNewAccounts
-        case nil: return nil
-        }
-    }
-
     // MARK: Action
 
     private var canContinue: Bool {
@@ -185,4 +140,70 @@ struct PhoneEntryView: View {
     PhoneEntryView()
         .environmentObject(AuthManager())
         .environmentObject(LanguageManager())
+}
+
+// MARK: - Invite code
+
+/// "Have an invite code?" and the field it reveals. Shared by Sign Up and the
+/// waitlist form.
+struct InviteCodeSection: View {
+    @EnvironmentObject var authManager: AuthManager
+    @EnvironmentObject var languageManager: LanguageManager
+    @Binding var showsField: Bool
+    var focus: FocusState<Bool>.Binding
+    var onSubmit: () -> Void
+
+    private var copy: AuthCopy { AuthCopy(isEnglish: languageManager.currentLanguage == .english) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Button {
+                showsField = true
+                focus.wrappedValue = true
+            } label: {
+                Text(copy.haveInviteCode)
+                    .authText(.captionBold)
+                    .foregroundColor(AuthTheme.link)
+            }
+            .buttonStyle(.plain)
+
+            if showsField {
+                VStack(alignment: .leading, spacing: 8) {
+                    AuthTextField(
+                        placeholder: copy.invitePlaceholder,
+                        text: Binding(
+                            get: { authManager.inviteCode },
+                            set: { newValue in
+                                let cleaned = String(
+                                    newValue.uppercased()
+                                        .filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
+                                        .prefix(12)
+                                )
+                                guard cleaned != authManager.inviteCode else { return }
+                                authManager.inviteCode = cleaned
+                                authManager.inviteError = nil
+                            }
+                        ),
+                        hasError: authManager.inviteError != nil,
+                        focus: focus,
+                        autocapitalization: .characters,
+                        submitLabel: .continue,
+                        onSubmit: onSubmit
+                    )
+                    if let error = errorText {
+                        AuthFieldError(text: error)
+                    }
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+    }
+
+    private var errorText: String? {
+        switch authManager.inviteError {
+        case .invalidCode: return copy.invalidInvite
+        case .existingAccount: return copy.inviteForNewAccounts
+        case nil: return nil
+        }
+    }
 }

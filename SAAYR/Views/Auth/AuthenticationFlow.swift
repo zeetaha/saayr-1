@@ -21,6 +21,8 @@ struct AuthenticationFlow: View {
                 PhoneEntryView()
             case .otpVerification, .resetOtp:
                 VerifyPhoneView()
+            case .waitlistInfo:
+                WaitlistInfoView()
             case .profileSetup:
                 NameEntryView()
             case .petName:
@@ -59,4 +61,5 @@ struct AuthenticationFlow: View {
         .environmentObject(AuthManager())
         .environmentObject(LanguageManager())
         .environmentObject(AppRouter())
+        .environmentObject(AppGate())
 }

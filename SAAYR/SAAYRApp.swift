@@ -157,9 +157,16 @@ struct SAAYRApp: App {
     /// Holds an invite link from the moment it arrives until a screen acts on
     /// it — which may be several seconds and a whole sign-in later.
     @StateObject private var invites = InviteLinkCoordinator()
+    /// Pre-launch gate from `/settings`: waitlist and Spot Reserved until the
+    /// app unlocks.
+    @StateObject private var appGate = AppGate()
 
     @Environment(\.scenePhase) private var scenePhase
     @State private var showSplash = true
+    /// Whether the signed-in setup (HealthKit, notifications, nearby alerts)
+    /// has run for this session, so a gate answer and a sign-in landing in
+    /// the same moment don't run it twice.
+    @State private var didEnterApp = false
     @State private var trackingRequested = false
     @State private var notificationsEnabled = false
 
@@ -168,7 +175,13 @@ struct SAAYRApp: App {
         WindowGroup {
             ZStack {
                 Group {
-                    if authManager.authState == .authenticated {
+                    if authManager.authState == .authenticated && appGate.isLocked {
+                        // Signed in before launch: on the waitlist.
+                        SpotReservedView()
+                            .environmentObject(languageManager)
+                            .environmentObject(authManager)
+                            .environment(\.layoutDirection, languageManager.currentLanguage == .arabic ? .rightToLeft : .leftToRight)
+                    } else if authManager.authState == .authenticated {
                         ContentView()
                             .environmentObject(invites)
                             .environmentObject(languageManager)
@@ -182,6 +195,7 @@ struct SAAYRApp: App {
                             .environmentObject(languageManager)
                             .environmentObject(authManager)
                             .environmentObject(router)
+                            .environmentObject(appGate)
                             .environment(\.layoutDirection, languageManager.currentLanguage == .arabic ? .rightToLeft : .leftToRight)
                     }
                 }
@@ -190,7 +204,7 @@ struct SAAYRApp: App {
                 // opens to.
                 if showSplash {
                     SplashView(isArabic: languageManager.currentLanguage == .arabic) {
-                        withAnimation(.easeOut(duration: 0.25)) { showSplash = false }
+                        finishSplash()
                     }
                     .transition(.opacity)
                     .zIndex(1)
@@ -208,13 +222,11 @@ struct SAAYRApp: App {
                 openInvite(url)
             }
             .onAppear {
-                // If the app launches already authenticated (token persisted),
-                // start HealthKit tracking immediately.
+                appGate.check()
+                // The signed-in setup waits for the gate's answer (see
+                // `onChange(of: appGate.hasAnswer)`): pre-launch, a signed-in
+                // player is on Spot Reserved, not in the app.
                 if authManager.authState == .authenticated {
-                    setupHealthKit()
-                    setupNotifications()
-                    NearbyAlertManager.shared.signedIn()
-
                     #if DEBUG
                     // TEMPORARY: holds the boss live-feed open while a boss
                     // is live so its SSE frames keep printing. Delayed so the
@@ -228,13 +240,15 @@ struct SAAYRApp: App {
         }
         .onChange(of: scenePhase) { phase in
             if phase == .active {
+                // An app left open across launch day unlocks on return.
+                appGate.check()
                 if !trackingRequested {
                     trackingRequested = true
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                         requestTrackingPermission()
                     }
                 }
-                if authManager.authState == .authenticated {
+                if isInApp {
                     HealthKitManager.shared.startLiveTracking()
                     #if DEBUG
                     BossLiveFeedDebug.start()
@@ -247,15 +261,18 @@ struct SAAYRApp: App {
                 #endif
             }
         }
+        .onChange(of: appGate.hasAnswer) { answered in
+            if answered && isInApp { enterApp() }
+        }
+        .onChange(of: appGate.isLocked) { locked in
+            // Launch day: a waitlisted player on Spot Reserved goes in.
+            if !locked && appGate.hasAnswer && authManager.authState == .authenticated { enterApp() }
+        }
         .onChange(of: authManager.authState) { state in
             if state == .authenticated {
-                setupHealthKit()
-                setupNotifications()
-                NearbyAlertManager.shared.signedIn()
-                // A link tapped by a signed-out player waited through the
-                // whole phone-and-OTP flow to get here.
-                invites.redeemIfPending(isEnglish: languageManager.currentLanguage == .english)
+                if !appGate.isLocked { enterApp() }
             } else {
+                didEnterApp = false
                 // User logged out — stop receiving HealthKit background wakes
                 HealthKitManager.shared.stopBackgroundDelivery()
                 NearbyAlertManager.shared.signedOut()
@@ -269,9 +286,43 @@ struct SAAYRApp: App {
     private func openInvite(_ url: URL) {
         invites.handle(
             url,
-            isAuthenticated: authManager.authState == .authenticated,
+            // Pre-launch a signed-in player is on Spot Reserved, so the link
+            // waits and is redeemed when they get into the app.
+            isAuthenticated: isInApp,
             isEnglish: languageManager.currentLanguage == .english
         )
+    }
+
+    /// Signed in and past the launch gate.
+    private var isInApp: Bool {
+        authManager.authState == .authenticated && !appGate.isLocked
+    }
+
+    /// The signed-in setup, once per session.
+    private func enterApp() {
+        guard !didEnterApp else { return }
+        didEnterApp = true
+        setupHealthKit()
+        setupNotifications()
+        NearbyAlertManager.shared.signedIn()
+        // A link tapped by a signed-out player waited through the whole
+        // phone-and-OTP flow to get here.
+        invites.redeemIfPending(isEnglish: languageManager.currentLanguage == .english)
+    }
+
+    /// Lifts the splash once the gate has answered, so nobody flashes into
+    /// the wrong place. A slow server gets three more seconds, then the last
+    /// known state stands.
+    private func finishSplash() {
+        Task { @MainActor in
+            var waited = 0
+            while !appGate.hasAnswer && waited < 30 {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+                waited += 1
+            }
+            appGate.giveUpWaiting()
+            withAnimation(.easeOut(duration: 0.25)) { showSplash = false }
+        }
     }
 
     /// Request HealthKit authorization then enable background step delivery.

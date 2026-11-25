@@ -32,6 +32,11 @@ class WebService {
         return domainUrl + path
     }
 
+    // MARK: - App settings
+    /// Public (no token): the launch gate (`app_unlocked`, `app_unlock_date`)
+    /// and server-side tuning values.
+    static var settings = baseUrl + "settings"
+
     // MARK: - Auth
     static var sendOtp         = baseUrl + "auth/send-otp"
     static var verifyOtp       = baseUrl + "auth/verify-otp"
