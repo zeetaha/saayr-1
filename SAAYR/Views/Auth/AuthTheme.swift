@@ -10,6 +10,7 @@
 
 import SwiftUI
 import UIKit
+import CoreText
 
 enum AuthTheme {
 
@@ -64,12 +65,32 @@ enum AuthTheme {
     static let footerInset: CGFloat = 24
 }
 
+// MARK: - Appearance
+
+/// The waitlist's light/dark button. It applies to the pre-launch screens
+/// only (Join, the waitlist forms, Spot Reserved); Sign Up, Log in and the
+/// app itself stay light. Until the button is used they follow the system.
+enum WaitlistAppearance: String {
+    case system, light, dark
+
+    static let storageKey = "waitlistAppearance"
+
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+}
+
 // MARK: - Type
 
-/// The Saayr text styles. The file sets everything in Thmanyah Sans; until its
-/// font files are bundled (and listed under `UIAppFonts` in Info.plist) the
-/// faces don't resolve and each style falls back to the system font at the
-/// same size and weight, so swapping the font in is a resource change only.
+/// The Saayr text styles. The file sets everything in Thmanyah Sans
+/// (font.thmanyah.com). Until its font files are bundled (and listed under
+/// `UIAppFonts` in Info.plist) the faces don't resolve and each style falls
+/// back to the system font at the same size and weight, so swapping the font
+/// in is a resource change only.
 enum AuthTextStyle {
     case h2Bold        // 24 / 32
     case titleBold     // 20 / 28
@@ -83,6 +104,9 @@ enum AuthTextStyle {
     case captionMedium // 14 / 20
     case captionBold   // 14 / 20
     case caption2      // 12 / 20
+    /// "Caption/Swash – Medium": the language toggle's label, with the
+    /// font's swash alternates on (the stretched Arabic letterforms).
+    case captionSwash  // 14 / 20
 
     var size: CGFloat {
         switch self {
@@ -90,7 +114,7 @@ enum AuthTextStyle {
         case .titleBold, .titleMedium: return 20
         case .title2Medium, .title2Bold: return 18
         case .body, .bodyBold, .bodyMedium: return 16
-        case .caption, .captionMedium, .captionBold: return 14
+        case .caption, .captionMedium, .captionBold, .captionSwash: return 14
         case .caption2: return 12
         }
     }
@@ -98,7 +122,7 @@ enum AuthTextStyle {
     var weight: Font.Weight {
         switch self {
         case .h2Bold, .titleBold, .title2Bold, .bodyBold, .captionBold: return .bold
-        case .titleMedium, .title2Medium, .bodyMedium, .captionMedium: return .medium
+        case .titleMedium, .title2Medium, .bodyMedium, .captionMedium, .captionSwash: return .medium
         case .body, .caption, .caption2: return .regular
         }
     }
@@ -108,11 +132,11 @@ enum AuthTextStyle {
         case .h2Bold: return 32
         case .titleBold, .titleMedium: return 28
         case .title2Medium, .title2Bold, .body, .bodyBold, .bodyMedium: return 24
-        case .caption, .captionMedium, .captionBold, .caption2: return 20
+        case .caption, .captionMedium, .captionBold, .caption2, .captionSwash: return 20
         }
     }
 
-    var font: Font { SaayrFont.font(size: size, weight: weight) }
+    var font: Font { SaayrFont.font(size: size, weight: weight, swash: self == .captionSwash) }
 }
 
 enum SaayrFont {
@@ -123,12 +147,32 @@ enum SaayrFont {
         .bold: "ThmanyahSans-Bold",
     ]
 
-    static func font(size: CGFloat, weight: Font.Weight) -> Font {
-        if let name = faces[weight], UIFont(name: name, size: size) != nil {
-            return .custom(name, size: size)
+    static func font(size: CGFloat, weight: Font.Weight, swash: Bool = false) -> Font {
+        guard let name = faces[weight], let face = UIFont(name: name, size: size) else {
+            return .system(size: size, weight: weight)
         }
-        return .system(size: size, weight: weight)
+        guard swash else { return .custom(name, size: size) }
+        // OpenType 'swsh', as the Figma style sets it.
+        let feature: [UIFontDescriptor.FeatureKey: Any] = [
+            UIFontDescriptor.FeatureKey(rawValue: kCTFontOpenTypeFeatureTag as String): "swsh",
+            UIFontDescriptor.FeatureKey(rawValue: kCTFontOpenTypeFeatureValue as String): 1,
+        ]
+        let descriptor = face.fontDescriptor.addingAttributes([.featureSettings: [feature]])
+        return Font(UIFont(descriptor: descriptor, size: size) as CTFont)
     }
+
+    #if DEBUG
+    /// Logs the Thmanyah faces that didn't load. A misspelt PostScript name
+    /// falls back to the system font without any other sign.
+    static func reportMissingFaces() {
+        let missing = faces.values.filter { UIFont(name: $0, size: 12) == nil }.sorted()
+        if missing.isEmpty {
+            print("✅ Thmanyah Sans loaded")
+        } else {
+            print("⚠️ Thmanyah Sans faces not loaded (system font in use): \(missing.joined(separator: ", "))")
+        }
+    }
+    #endif
 }
 
 extension View {

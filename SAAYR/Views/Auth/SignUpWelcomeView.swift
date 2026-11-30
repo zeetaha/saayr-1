@@ -28,9 +28,9 @@ struct SignUpWelcomeView: View {
                 Text(copy.youreIn)
                     .authText(.h2Bold)
                     .foregroundColor(AuthTheme.heading)
-                Text(copy.startExploring)
+                Text(copy.welcomeLine(authManager.tempFullName))
                     .authText(.body)
-                    .foregroundColor(AuthTheme.heading)
+                    .foregroundColor(AuthTheme.prompt)
             }
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)

@@ -26,8 +26,9 @@ struct AuthCopy {
     var joinSaayr: String      { t("Join Saayr", "انضم لسيّر") }
     var haveAccount: String    { t("Have an account?", "عندك حساب؟") }
     var logIn: String          { t("Log in", "سجّل دخولك") }
-    /// Shows the language you'd switch *to*.
-    var otherLanguage: String  { t("عربي", "English") }
+    /// Shows the language you'd switch *to*. The tatweels are in the Figma
+    /// text; the swash style stretches them further.
+    var otherLanguage: String  { t("عـــــربي", "English") }
 
     /// Markdown, so the two links can be tapped.
     func terms(termsURL: URL, privacyURL: URL) -> String {
@@ -55,12 +56,12 @@ struct AuthCopy {
 
     // MARK: Verify
 
-    var codeSent: String       { t("We’ve sent a code to your number", "أرسلنا رمز التفعيل لرقمك") }
+    var codeSent: String       { t("We’ve sent a code to your number", "أرسلنا رمز التحقق لرقمك") }
     func resendIn(_ countdown: String) -> String {
         t("Resend code in \(countdown)", "أرسله مرة ثانية بعد \(countdown)")
     }
     var resend: String         { t("Resend code", "أرسله مرة ثانية") }
-    var incorrectCode: String  { t("Incorrect code. Please try again.", "رمز التفعيل غير صحيح. تأكد منه لا هنت") }
+    var incorrectCode: String  { t("Incorrect code. Please try again.", "رمز التحقق غير صحيح، تأكد منه لا هنت") }
 
     // MARK: Name
 
@@ -79,7 +80,14 @@ struct AuthCopy {
     // MARK: Welcome
 
     var youreIn: String        { t("You’re in!", "أسفرت وأنورت") }
-    var startExploring: String { t("Start exploring and earning", "حسابك صار جاهز، سيّر واكسب") }
+    /// The line under "You’re in!": the first word of the name given at
+    /// sign-up, or no name if there isn't one ("Welcome screen – Notes").
+    func welcomeLine(_ name: String) -> String {
+        let first = Self.firstName(name)
+        return first.isEmpty
+            ? t("Welcome to Saayr", "هلابك في سيّر")
+            : t("Welcome to Saayr, \(first)", "هلابك في سيّر يا \(first)")
+    }
     var explorePlaces: String  { t("Explore places near you", "سيّر على الأماكن القريبة منك") }
 
     // MARK: Waitlist (pre-launch)
@@ -88,7 +96,7 @@ struct AuthCopy {
     var yourPhone: String      { t("Your phone number", "رقم جوالك") }
 
     func spotReservedTitle(_ name: String) -> String {
-        let first = name.split(separator: " ").first.map(String.init) ?? ""
+        let first = Self.firstName(name)
         return first.isEmpty
             ? t("You’re in 👋", "مكانك محفوظ 👋")
             : t("You’re in, \(first) 👋", "مكانك محفوظ يا \(first) 👋")
@@ -111,6 +119,11 @@ struct AuthCopy {
     var ok: String             { t("OK", "تمام") }
 
     // MARK: Generic
+
+    /// The first word of a full name, for greetings.
+    static func firstName(_ name: String) -> String {
+        name.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? ""
+    }
 
     var somethingWentWrong: String { t("Something went wrong. Please try again.", "صار خطأ. حاول مرة ثانية.") }
     var tooManyAttempts: String { t("Too many attempts. Please try again later.", "محاولات كثيرة. حاول بعد شوي.") }

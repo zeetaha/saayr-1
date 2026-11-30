@@ -29,6 +29,7 @@ struct NameEntryView: View {
                         focus: $nameFocused,
                         contentType: .name,
                         submitLabel: .continue,
+                        sanitize: { String($0.prefix(AuthManager.nameLengths.upperBound)) },
                         onSubmit: submit
                     )
                     if let error = authManager.nameError {
@@ -40,7 +41,7 @@ struct NameEntryView: View {
         } footer: {
             AuthPrimaryButton(
                 title: copy.continueLabel,
-                isEnabled: !trimmed.isEmpty,
+                isEnabled: AuthManager.isValidName(trimmed),
                 isLoading: authManager.isLoading,
                 action: submit
             )
@@ -53,7 +54,7 @@ struct NameEntryView: View {
     }
 
     private func submit() {
-        guard !trimmed.isEmpty else { return }
+        guard AuthManager.isValidName(trimmed) else { return }
         nameFocused = false
         authManager.submitName(trimmed)
     }

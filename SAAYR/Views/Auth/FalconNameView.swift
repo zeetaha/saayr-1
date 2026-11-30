@@ -31,14 +31,12 @@ struct FalconNameView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     AuthTextField(
                         placeholder: copy.falconPlaceholder,
-                        text: Binding(
-                            get: { name },
-                            set: { name = String($0.filter { !$0.isWhitespace }.prefix(Self.maxLength)) }
-                        ),
+                        text: $name,
                         hasError: errorText != nil,
                         focus: $nameFocused,
                         autocapitalization: .never,
                         submitLabel: .continue,
+                        sanitize: { String($0.filter { !$0.isWhitespace }.prefix(Self.maxLength)) },
                         onSubmit: submit
                     )
                     if let errorText {

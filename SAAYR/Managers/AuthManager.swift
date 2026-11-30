@@ -139,6 +139,19 @@ class AuthManager: ObservableObject {
     static func isValidPhone(_ digits: String) -> Bool {
         digits.count == 9 && digits.hasPrefix("5")
     }
+
+    /// Shown while typing: a number that doesn't start with 5 can't become
+    /// valid, so there's no point waiting for the player to finish it.
+    static func phoneFormatError(_ digits: String) -> PhoneFieldError? {
+        !digits.isEmpty && !digits.hasPrefix("5") ? .invalidNumber : nil
+    }
+
+    /// `complete-signup` takes a full name of 2 to 100 characters.
+    static let nameLengths = 2...100
+
+    static func isValidName(_ trimmed: String) -> Bool {
+        nameLengths.contains(trimmed.count)
+    }
     @Published var countryCode: String = "+966" // Saudi Arabia default
     @Published var otpCode: String = ""
     @Published var isLoading: Bool = false

@@ -11,8 +11,9 @@
 //  the Waitlist flow ("Waitlist – 01 Join"), and gets replaced when the
 //  onboarding design lands.
 //
-//  The wireframe also has a light/dark toggle. It's left out until the app
-//  stops forcing light mode, so it doesn't sit there doing nothing.
+//  Pre-launch (Waitlist – 01 Join) the top bar has the language and theme
+//  buttons. After launch it has the language button only, in the same spot,
+//  since the rest of the app is light only.
 //
 
 import SwiftUI
@@ -29,10 +30,7 @@ struct AuthEntryView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                languageButton
-                Spacer()
-            }
+            topBar
             .frame(height: 36)
             .padding(.top, 25)
             .padding(.horizontal, AuthTheme.gutter)
@@ -75,24 +73,30 @@ struct AuthEntryView: View {
         .ignoresSafeArea()
     }
 
-    private var languageButton: some View {
-        Button {
-            languageManager.toggleLanguage()
-        } label: {
-            HStack(spacing: 2) {
-                Image(systemName: "globe")
-                    .font(.system(size: 13, weight: .medium))
-                Text(copy.otherLanguage)
-                    .authText(.captionMedium)
+    @ViewBuilder
+    private var topBar: some View {
+        if appGate.isLocked {
+            // Language on the left and theme on the right in both languages:
+            // the AR Join frames don't mirror this bar.
+            HStack {
+                languageButton
+                    .environment(\.layoutDirection, isEnglish ? .leftToRight : .rightToLeft)
+                Spacer()
+                AuthThemeButton(isEnglish: isEnglish)
             }
-            .foregroundColor(AuthTheme.pillLabel)
-            .padding(.horizontal, 12)
-            .frame(minWidth: 88, minHeight: 36)
-            .background(Capsule().fill(AuthTheme.pillFill))
-            .overlay(Capsule().strokeBorder(AuthTheme.pillBorder, lineWidth: 1))
+            .environment(\.layoutDirection, .leftToRight)
+        } else {
+            HStack {
+                languageButton
+                Spacer()
+            }
         }
-        .buttonStyle(AuthPressStyle())
-        .accessibilityLabel(Text(isEnglish ? "Switch to Arabic" : "التبديل إلى الإنجليزية"))
+    }
+
+    private var languageButton: some View {
+        AuthLanguageButton(isEnglish: isEnglish) {
+            languageManager.toggleLanguage()
+        }
     }
 
     private var content: some View {

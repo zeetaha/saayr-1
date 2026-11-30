@@ -36,6 +36,7 @@ struct WaitlistInfoView: View {
                             focus: $nameFocused,
                             contentType: .name,
                             submitLabel: .next,
+                            sanitize: { String($0.prefix(AuthManager.nameLengths.upperBound)) },
                             onSubmit: { phoneFocused = true }
                         )
                         if let error = authManager.nameError {
@@ -54,7 +55,7 @@ struct WaitlistInfoView: View {
                                 set: { newValue in
                                     guard newValue != authManager.phoneNumber else { return }
                                     authManager.phoneNumber = newValue
-                                    authManager.phoneError = nil
+                                    authManager.phoneError = AuthManager.phoneFormatError(newValue)
                                     if authManager.inviteError == .existingAccount { authManager.inviteError = nil }
                                 }
                             ),
@@ -116,7 +117,7 @@ struct WaitlistInfoView: View {
     }
 
     private var canContinue: Bool {
-        !trimmedName.isEmpty
+        AuthManager.isValidName(trimmedName)
             && AuthManager.isValidPhone(authManager.phoneNumber)
             && authManager.phoneError == nil
             && authManager.inviteError == nil

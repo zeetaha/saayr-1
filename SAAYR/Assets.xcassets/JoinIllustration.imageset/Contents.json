@@ -3,6 +3,16 @@
     {
       "filename" : "JoinIllustration.svg",
       "idiom" : "universal"
+    },
+    {
+      "appearances" : [
+        {
+          "appearance" : "luminosity",
+          "value" : "dark"
+        }
+      ],
+      "filename" : "JoinIllustrationDark.svg",
+      "idiom" : "universal"
     }
   ],
   "info" : {

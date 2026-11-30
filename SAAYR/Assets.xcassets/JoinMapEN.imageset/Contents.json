@@ -3,6 +3,16 @@
     {
       "filename" : "JoinMapEN.svg",
       "idiom" : "universal"
+    },
+    {
+      "appearances" : [
+        {
+          "appearance" : "luminosity",
+          "value" : "dark"
+        }
+      ],
+      "filename" : "JoinMapENDark.svg",
+      "idiom" : "universal"
     }
   ],
   "info" : {

@@ -87,7 +87,7 @@ struct PhoneEntryView: View {
                         set: { newValue in
                             guard newValue != authManager.phoneNumber else { return }
                             authManager.phoneNumber = newValue
-                            authManager.phoneError = nil
+                            authManager.phoneError = AuthManager.phoneFormatError(newValue)
                             // The held-back session belonged to the old number.
                             if authManager.inviteError == .existingAccount { authManager.inviteError = nil }
                         }
@@ -171,23 +171,18 @@ struct InviteCodeSection: View {
                 VStack(alignment: .leading, spacing: 8) {
                     AuthTextField(
                         placeholder: copy.invitePlaceholder,
-                        text: Binding(
-                            get: { authManager.inviteCode },
-                            set: { newValue in
-                                let cleaned = String(
-                                    newValue.uppercased()
-                                        .filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
-                                        .prefix(AuthManager.inviteCodeLength)
-                                )
-                                guard cleaned != authManager.inviteCode else { return }
-                                authManager.inviteCode = cleaned
-                                authManager.inviteError = nil
-                            }
-                        ),
+                        text: $authManager.inviteCode,
                         hasError: authManager.inviteError != nil,
                         focus: focus,
                         autocapitalization: .characters,
                         submitLabel: .continue,
+                        sanitize: { raw in
+                            String(
+                                raw.uppercased()
+                                    .filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
+                                    .prefix(AuthManager.inviteCodeLength)
+                            )
+                        },
                         onSubmit: onSubmit
                     )
                     if let error = errorText {
@@ -197,6 +192,7 @@ struct InviteCodeSection: View {
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
+        .onChange(of: authManager.inviteCode) { _ in authManager.inviteError = nil }
     }
 
     private var errorText: String? {
