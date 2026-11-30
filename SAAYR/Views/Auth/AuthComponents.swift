@@ -182,11 +182,11 @@ struct AuthLanguageButton: View {
 }
 
 /// "Theme & Language Button" (theme variant): a moon in light mode, a sun in
-/// dark. Stores the choice in `WaitlistAppearance`.
+/// dark. Stores the choice in `AuthAppearance`.
 struct AuthThemeButton: View {
     let isEnglish: Bool
     @Environment(\.colorScheme) private var colorScheme
-    @AppStorage(WaitlistAppearance.storageKey) private var appearance = WaitlistAppearance.system
+    @AppStorage(AuthAppearance.storageKey) private var appearance = AuthAppearance.system
 
     private var isDark: Bool { colorScheme == .dark }
 

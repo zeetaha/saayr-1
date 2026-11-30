@@ -12,8 +12,8 @@
 //  onboarding design lands.
 //
 //  Pre-launch (Waitlist – 01 Join) the top bar has the language and theme
-//  buttons. After launch it has the language button only, in the same spot,
-//  since the rest of the app is light only.
+//  buttons. After launch it has the language button only, in the same spot;
+//  the screens still go dark with the system (see `AuthAppearance`).
 //
 
 import SwiftUI

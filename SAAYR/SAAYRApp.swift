@@ -163,8 +163,9 @@ struct SAAYRApp: App {
     /// Pre-launch gate from `/settings`: waitlist and Spot Reserved until the
     /// app unlocks.
     @StateObject private var appGate = AppGate()
-    /// Light or dark from the waitlist's theme button.
-    @AppStorage(WaitlistAppearance.storageKey) private var waitlistAppearance = WaitlistAppearance.system
+    /// Light or dark for the sign-in screens (system, or the waitlist's
+    /// theme button).
+    @AppStorage(AuthAppearance.storageKey) private var authAppearance = AuthAppearance.system
 
     @Environment(\.scenePhase) private var scenePhase
     @State private var showSplash = true
@@ -215,9 +216,9 @@ struct SAAYRApp: App {
                     .zIndex(1)
                 }
             }
-            // The app is light only. Pre-launch, the waitlist screens take
-            // the theme button's choice (the system's until it's used).
-            .preferredColorScheme(appGate.isLocked ? waitlistAppearance.colorScheme : .light)
+            // The app is light only. Everything before it (sign-in screens,
+            // the waitlist, Spot Reserved) has light and dark designs.
+            .preferredColorScheme(isInApp ? .light : authAppearance.colorScheme)
             // A universal link reaches a SwiftUI app through both of these,
             // and a cold launch can fire both for the same tap. The
             // coordinator drops the duplicate.

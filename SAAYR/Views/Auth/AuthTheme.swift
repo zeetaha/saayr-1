@@ -67,13 +67,14 @@ enum AuthTheme {
 
 // MARK: - Appearance
 
-/// The waitlist's light/dark button. It applies to the pre-launch screens
-/// only (Join, the waitlist forms, Spot Reserved); Sign Up, Log in and the
-/// app itself stay light. Until the button is used they follow the system.
-enum WaitlistAppearance: String {
+/// Light or dark for everything before the app itself: splash, Sign Up,
+/// Log in, the waitlist screens and Spot Reserved. Follows the system until
+/// the waitlist's theme button is used (Sign Up / Log in have no theme
+/// button). The app has no dark designs, so it stays light.
+enum AuthAppearance: String {
     case system, light, dark
 
-    static let storageKey = "waitlistAppearance"
+    static let storageKey = "authAppearance"
 
     var colorScheme: ColorScheme? {
         switch self {
@@ -86,11 +87,10 @@ enum WaitlistAppearance: String {
 
 // MARK: - Type
 
-/// The Saayr text styles. The file sets everything in Thmanyah Sans
-/// (font.thmanyah.com). Until its font files are bundled (and listed under
-/// `UIAppFonts` in Info.plist) the faces don't resolve and each style falls
-/// back to the system font at the same size and weight, so swapping the font
-/// in is a resource change only.
+/// The Saayr text styles, all in Thmanyah Sans (font.thmanyah.com; the
+/// Regular, Medium and Bold files are bundled under `Fonts/`). If a face
+/// fails to load, its style falls back to the system font at the same size
+/// and weight; debug builds log it at launch.
 enum AuthTextStyle {
     case h2Bold        // 24 / 32
     case titleBold     // 20 / 28
@@ -140,11 +140,12 @@ enum AuthTextStyle {
 }
 
 enum SaayrFont {
-    /// PostScript names of the Thmanyah Sans faces the designs use.
+    /// PostScript names of the Thmanyah Sans faces the designs use, as the
+    /// font files spell them (`Fonts/`, listed under `UIAppFonts`).
     private static let faces: [Font.Weight: String] = [
-        .regular: "ThmanyahSans-Regular",
-        .medium: "ThmanyahSans-Medium",
-        .bold: "ThmanyahSans-Bold",
+        .regular: "thmanyahsans-Regular",
+        .medium: "thmanyahsans-Medium",
+        .bold: "thmanyahsans-Bold",
     ]
 
     static func font(size: CGFloat, weight: Font.Weight, swash: Bool = false) -> Font {
