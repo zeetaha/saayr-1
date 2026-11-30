@@ -96,11 +96,20 @@ struct NearbyLocationResponse: Identifiable, Sendable, Codable {
 
     /// Landmarks are the pins that stay a mystery until the player stands in
     /// them. The server flag wins; `type` is the fallback until it ships.
+    ///
+    /// Hidden gems used to be on this list and are not any more. They arrive
+    /// with `can_checkin: true` and an XP reward, which a landmark never does —
+    /// they're places to check in at, not mysteries to uncover — and while they
+    /// were counted as landmarks they drew as a permanent "?" pin, because the
+    /// mystery treatment is chosen before the marker's own colour is. A server
+    /// that does send `is_landmark: true` for one still wins.
     var isLandmark: Bool {
         if let is_landmark { return is_landmark }
         guard let type = type?.lowercased() else { return false }
-        return ["landmark", "landmarks", "hidden_gem", "hidden_gems", "mystery"].contains(type)
+        return ["landmark", "landmarks", "mystery"].contains(type)
     }
+
+    var isHiddenGem: Bool { SaayrLocationType.isHiddenGem(type) }
 
     var coordinate: CLLocationCoordinate2D {
         .init(latitude: latitude, longitude: longitude)
@@ -180,6 +189,17 @@ struct PolygonPoint: Codable, Sendable, Hashable {
 }
 // MARK: - Fog of War models
 
+/// The `type` strings the server uses, read in one place so the map and the
+/// marker can't disagree about what a location is.
+enum SaayrLocationType {
+    private static let hiddenGem: Set<String> = ["hidden_gem", "hidden_gems"]
+
+    static func isHiddenGem(_ raw: String?) -> Bool {
+        guard let raw = raw?.lowercased() else { return false }
+        return hiddenGem.contains(raw)
+    }
+}
+
 struct ZoneCoordinate: Decodable {
     let lat: Double
     let lng: Double
@@ -195,6 +215,58 @@ struct Zone: Identifiable, Decodable {
     let center_lat: String
     let center_lng: String
     let is_unlocked: Bool
+}
+
+/// The playable circle, sent alongside the zones.
+///
+/// The map is blacked out beyond it, with a graded band at the edge so the
+/// boundary reads as a horizon rather than a cut. Distances arrive as strings
+/// with a unit — `"34km"`, `"2km"` — because they're authored as config rather
+/// than computed.
+struct ZoneCoverageConfig: Decodable, Equatable {
+
+    struct Center: Decodable, Equatable {
+        let lat: Double
+        let lng: Double
+    }
+
+    let center: Center
+    let radius: String
+    let fade: String
+
+    var coordinate: CLLocationCoordinate2D {
+        CLLocationCoordinate2D(latitude: center.lat, longitude: center.lng)
+    }
+
+    /// Falls back to the values the design was drawn at, so a malformed string
+    /// gives a circle in roughly the right place instead of one with no radius
+    /// — which would black out the entire map.
+    var radiusMeters: Double { Self.meters(radius) ?? 34_000 }
+    var fadeMeters: Double { Self.meters(fade) ?? 2_000 }
+
+    /// `"34km"` → 34000, `"500m"` → 500, a bare `"34"` → 34000. Kilometres are
+    /// assumed for a unitless value because every value so far is in them.
+    static func meters(_ text: String) -> Double? {
+        let cleaned = text.trimmingCharacters(in: .whitespaces).lowercased()
+        // Checked before "m", which "km" also ends with.
+        if cleaned.hasSuffix("km") {
+            return Double(cleaned.dropLast(2).trimmingCharacters(in: .whitespaces)).map { $0 * 1000 }
+        }
+        if cleaned.hasSuffix("m") {
+            return Double(cleaned.dropLast(1).trimmingCharacters(in: .whitespaces))
+        }
+        return Double(cleaned).map { $0 * 1000 }
+    }
+}
+
+/// What `GET /zones/` answers with.
+///
+/// The endpoint used to return a bare array and may still, so the array is
+/// read as an envelope with no config — the same shape of fallback
+/// `fetchNearby` uses for its own older response.
+struct ZonesResponse: Decodable {
+    let zones: [Zone]
+    let config: ZoneCoverageConfig?
 }
 
 struct ZoneUnlockInfo: Decodable {
@@ -361,6 +433,34 @@ final class LocationAPI {
         )
     }
     
+    /// The same endpoint for the nearby check-in alerts, minus what the map
+    /// layers on: no debounce, which would drop this call silently if the map
+    /// had just fetched, and no cache, so a background refresh never
+    /// overwrites the pins the map is showing.
+    func fetchNearbyForAlerts(
+        latitude: Double,
+        longitude: Double,
+        radiusKM: Int,
+        completion: @escaping ([NearbyLocationResponse]?) -> Void
+    ) {
+        let params: [String: Any] = [
+            "latitude": latitude,
+            "longitude": longitude,
+            "radius_km": radiusKM
+        ]
+        ServiceModel.shared.postRequest(endpoint: WebService.nearBy, parameters: params) { result in
+            guard case .success(let data) = result else {
+                completion(nil)
+                return
+            }
+            if let envelope = try? JSONDecoder().decode(NearbyAPIResponse.self, from: data) {
+                completion(envelope.locations)
+            } else {
+                completion(try? JSONDecoder().decode([NearbyLocationResponse].self, from: data))
+            }
+        }
+    }
+
     func clearNearbyCache() {
         cachedNearby = []
         cachedLandmarks = []

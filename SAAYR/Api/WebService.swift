@@ -32,6 +32,11 @@ class WebService {
         return domainUrl + path
     }
 
+    // MARK: - App settings
+    /// Public (no token): the launch gate (`app_unlocked`, `app_unlock_date`)
+    /// and server-side tuning values.
+    static var settings = baseUrl + "settings"
+
     // MARK: - Auth
     static var sendOtp         = baseUrl + "auth/send-otp"
     static var verifyOtp       = baseUrl + "auth/verify-otp"
@@ -42,6 +47,9 @@ class WebService {
     static var resetPasscode   = baseUrl + "auth/reset-passcode"
     static var authRefresh     = baseUrl + "auth/refresh"
     static var authLogout      = baseUrl + "auth/logout"
+    /// The player's own invite code and how their invites are doing. Invite
+    /// codes are entered at sign-up, via `complete-signup`'s `referral_code`.
+    static var referralInfo = baseUrl + "user/referral-info"
 
     // MARK: - Locations
     static var nearBy  = baseUrl + "locations/nearby"
@@ -79,6 +87,44 @@ class WebService {
     /// payload. Idempotent — claiming twice is not an error.
     static func bossClaimRewards(_ bossID: Int) -> String { baseUrl + "boss/\(bossID)/rewards/claim" }
 
+    // MARK: - Groups
+    /// The player's own groups, and the public ones they could join. Discover
+    /// takes `search` and `limit`; without a search it answers most-active
+    /// first.
+    static var groups         = baseUrl + "groups"
+    static var groupsDiscover = baseUrl + "groups/discover"
+    /// Everything below is per-group. The group screen pairs its REST loads
+    /// with the `live` SSE stream: REST hydrates, the stream says what to
+    /// re-fetch. Do not poll.
+    static func group(_ id: Int) -> String            { baseUrl + "groups/\(id)" }
+    static func groupLeave(_ id: Int) -> String       { baseUrl + "groups/\(id)/leave" }
+    static func groupMembers(_ id: Int) -> String     { baseUrl + "groups/\(id)/members" }
+    static func groupMember(_ id: Int, userID: Int) -> String { baseUrl + "groups/\(id)/members/\(userID)" }
+    static func groupRequests(_ id: Int) -> String    { baseUrl + "groups/\(id)/requests" }
+    /// Public groups only: joins at once, no admin approval.
+    static func groupJoin(_ id: Int) -> String        { baseUrl + "groups/\(id)/join" }
+    static func groupRequestApprove(_ id: Int, requestID: Int) -> String {
+        baseUrl + "groups/\(id)/requests/\(requestID)/approve"
+    }
+    static func groupRequestDecline(_ id: Int, requestID: Int) -> String {
+        baseUrl + "groups/\(id)/requests/\(requestID)/decline"
+    }
+    static func groupInviteLinks(_ id: Int) -> String        { baseUrl + "groups/\(id)/invite-links" }
+    static func groupInviteLinkCurrent(_ id: Int) -> String  { baseUrl + "groups/\(id)/invite-links/current" }
+    static func groupInviteSearch(_ id: Int) -> String       { baseUrl + "groups/\(id)/invite-search" }
+    static func groupInviteUsers(_ id: Int) -> String        { baseUrl + "groups/\(id)/invite-users" }
+    /// Joining from a shared link. No deep-link handler routes to this yet —
+    /// the method exists so one can.
+    static func groupInviteRedeem(_ code: String) -> String   { baseUrl + "groups/invite-links/\(code)/redeem" }
+    static func groupFeed(_ id: Int) -> String        { baseUrl + "groups/\(id)/feed" }
+    static func groupFeedReact(_ id: Int, eventID: Int) -> String {
+        baseUrl + "groups/\(id)/feed/\(eventID)/react"
+    }
+    static func groupLeaderboard(_ id: Int) -> String { baseUrl + "groups/\(id)/leaderboard" }
+    static func groupReport(_ id: Int) -> String      { baseUrl + "groups/\(id)/report" }
+    static func groupLive(_ id: Int) -> String        { baseUrl + "groups/\(id)/live" }
+    static func groupNotifications(_ id: Int) -> String { baseUrl + "groups/\(id)/notifications" }
+
     // MARK: - User
     static var profile       = baseUrl + "user/profile"
     static var dashboard     = baseUrl + "user/dashboard"
@@ -115,6 +161,8 @@ class WebService {
     // MARK: - Challenges & Health
     static var challenges   = baseUrl + "missions/challenges"
     static var recordSteps  = baseUrl + "record-steps"
+    /// Reply to a `steps_sync` silent push. Stored by the backend as received.
+    static var stepsSync    = baseUrl + "steps/sync"
 
     // MARK: - Payment keys
     static var cvvToken = ""

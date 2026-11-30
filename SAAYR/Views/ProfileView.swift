@@ -4,6 +4,9 @@ import Alamofire
 struct ProfileView: View {
     @EnvironmentObject var userManager: UserManager
     @EnvironmentObject var authManager: AuthManager
+    /// Only read here to open the Groups cover — the stack inside it does the
+    /// rest.
+    @EnvironmentObject var invites: InviteLinkCoordinator
 
     @State private var isEditing = false
     @State private var fullName: String = ""
@@ -19,6 +22,8 @@ struct ProfileView: View {
     @State private var showLogoutConfirm = false
     @State private var supportUnreadCount: Int = 0
     @State private var showClaimedRewards = false
+    @State private var showCustomLocation = false
+    @ObservedObject private var customLocation = CustomLocation.shared
 
     
     var body: some View {
@@ -120,15 +125,6 @@ struct ProfileView: View {
                     .padding(.horizontal)
                     
                     VStack(spacing: 12) {
-//                        ProfileMenuItem(
-//                            icon: "person.3.fill",
-//                            label: "My Groups",
-//                            gradient: [Color(hex: "#A855F7"), Color(hex: "#8B5CF6")]
-//                        )
-//                        {
-//                            showGroups = true
-//                            }
-
                         ProfileMenuItem(
                             icon: "questionmark.circle.fill",
                             label: "Support",
@@ -139,11 +135,31 @@ struct ProfileView: View {
                         }
 
                         ProfileMenuItem(
+                            icon: "person.3.fill",
+                            label: "Groups",
+                            gradient: [Color(hex: "#0E6B45"), Color(hex: "#0A4E33")]
+                        ) {
+                            showGroups = true
+                        }
+
+                        ProfileMenuItem(
                             icon: "gearshape.fill",
                             label: "Settings",
                             gradient: [Color(hex: "#3B82F6"), Color(hex: "#0EA5E9")]
                         ){
                             showSetting = true
+                        }
+
+                        if customLocation.isAllowed {
+                            ProfileMenuItem(
+                                icon: "location.fill",
+                                label: customLocation.activeCoordinate == nil
+                                    ? "Custom Location"
+                                    : "Custom Location (On)",
+                                gradient: [Color(hex: "#F59E0B"), Color(hex: "#D97706")]
+                            ) {
+                                showCustomLocation = true
+                            }
                         }
                     }
                     .padding(.horizontal)
@@ -190,15 +206,28 @@ struct ProfileView: View {
             fullName = userManager.userData.fullName ?? ""
             email = userManager.userData.email ?? ""
             fetchSupportUnreadCount()
+            openGroupsForInviteIfNeeded()
         }
-        .sheet(isPresented: $showGroups) {
+        .onChange(of: invites.pendingGroup?.id) { _ in openGroupsForInviteIfNeeded() }
+        // Groups is a stack of its own, not one screen — it gets the full
+        // window the way Support does, rather than a sheet that would sit
+        // under its own navigation.
+        .fullScreenCover(isPresented: $showGroups) {
             GroupsView()
         }
         .fullScreenCover(isPresented: $showSupport) {
                 SupportView()
         }
+        // A cover closing doesn't re-run onAppear, so a ticket read inside
+        // Support would otherwise leave this badge stale.
+        .onChange(of: showSupport) { isPresented in
+            if !isPresented { fetchSupportUnreadCount() }
+        }
         .sheet(isPresented: $showSetting) {
             SettingsView()
+        }
+        .sheet(isPresented: $showCustomLocation) {
+            CustomLocationView()
         }
         .fullScreenCover(isPresented: $showClaimedRewards) {
             ClaimedRewardsView()
@@ -227,6 +256,15 @@ struct ProfileView: View {
 
     }
     
+
+    /// A redeemed invite has to end up on the group's screen, and the whole
+    /// Groups stack lives inside this cover — so the cover opens first and
+    /// `GroupsView` takes the group from there.
+    private func openGroupsForInviteIfNeeded() {
+        guard invites.pendingGroup != nil else { return }
+        showGroups = true
+    }
+
     private func fetchSupportUnreadCount() {
         ServiceModel.shared.getRequest(endpoint: WebService.supportUnreadCount) { result in
             guard case .success(let data) = result,
@@ -618,4 +656,5 @@ struct ProfileMenuItem: View {
     ProfileView()
         .environmentObject(LanguageManager())
         .environmentObject(UserManager())
+        .environmentObject(InviteLinkCoordinator())
 }

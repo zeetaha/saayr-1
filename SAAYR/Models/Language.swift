@@ -15,8 +15,20 @@ class LanguageManager: ObservableObject {
     }
     
     init() {
-        let savedLang = UserDefaults.standard.string(forKey: "selectedLanguage") ?? "en"
-        self.currentLanguage = Language(rawValue: savedLang) ?? .english
+        if let savedLang = UserDefaults.standard.string(forKey: "selectedLanguage"),
+           let language = Language(rawValue: savedLang) {
+            self.currentLanguage = language
+        } else {
+            // First launch follows the device language, then sticks. An
+            // existing install that never picked a language has been seeing
+            // English, so it stays English rather than flipping on update.
+            let defaults = UserDefaults.standard
+            let isExistingInstall = defaults.bool(forKey: "isAuthenticated") || defaults.bool(forKey: "hasSeenOnboarding")
+            let prefersArabic = Locale.preferredLanguages.first?.hasPrefix("ar") ?? false
+            let language: Language = (prefersArabic && !isExistingInstall) ? .arabic : .english
+            self.currentLanguage = language
+            UserDefaults.standard.set(language.rawValue, forKey: "selectedLanguage")
+        }
     }
     
     func toggleLanguage() {
@@ -66,6 +78,12 @@ struct Translations {
         "settings.title": "Settings",
         "settings.general": "General",
         "settings.language": "Language",
+        "settings.map": "Map",
+        "settings.showDiscoveredLandmarks": "Show discovered landmarks",
+        "settings.notifications": "Notifications",
+        "settings.nearbyCheckInAlerts": "Nearby check-in alerts",
+        "settings.nearbyCheckInAlertsNeedsAlways": "Needs location access set to \"Always\"",
+        "settings.nearbyCheckInAlertsAllow": "Allow",
         "settings.privacy": "Privacy & Security",
         "settings.privacyPolicy": "Privacy Policy",
         "settings.termsAndConditions": "Terms & Conditions",
@@ -169,6 +187,12 @@ struct Translations {
         "settings.title": "الإعدادات",
         "settings.general": "عام",
         "settings.language": "اللغة",
+        "settings.map": "الخريطة",
+        "settings.showDiscoveredLandmarks": "إظهار المعالم المكتشفة",
+        "settings.notifications": "الإشعارات",
+        "settings.nearbyCheckInAlerts": "تنبيهات تسجيل الحضور القريبة",
+        "settings.nearbyCheckInAlertsNeedsAlways": "يتطلب ضبط الوصول إلى الموقع على \"دائمًا\"",
+        "settings.nearbyCheckInAlertsAllow": "سماح",
         "settings.privacy": "الخصوصية والأمان",
         "settings.privacyPolicy": "سياسة الخصوصية",
         "settings.termsAndConditions": "الشروط والأحكام",

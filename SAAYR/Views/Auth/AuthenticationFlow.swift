@@ -2,38 +2,40 @@ import SwiftUI
 
 struct AuthenticationFlow: View {
     @EnvironmentObject var authManager: AuthManager
-    
+    @EnvironmentObject var languageManager: LanguageManager
+
+    private var copy: AuthCopy { AuthCopy(isEnglish: languageManager.currentLanguage == .english) }
+
     var body: some View {
-        Group {
+        ZStack {
             switch authManager.authState {
-            case .onboarding:
-                OnboardingView()
-            case .phoneEntry,.forgotPasscode:
-                PhoneAuthView()
+            case .onboarding, .authenticated:
+                AuthEntryView()
+            case .phoneEntry, .forgotPasscode:
+                PhoneEntryView()
             case .otpVerification, .resetOtp:
-                OTPVerificationView(
-                    phoneNumber: authManager.phoneNumber,
-                    onVerified: {
-                        authManager.authState = .profileSetup
-                    },
-                    onBack: {
-                        authManager.authState = .phoneEntry
-                    }
-                )
+                VerifyPhoneView()
+            case .waitlistInfo:
+                WaitlistInfoView()
             case .profileSetup:
-                ProfileSetupView()
-            case .authenticated:
-                EmptyView() // This shouldn't be reached
+                NameEntryView()
+            case .petName:
+                FalconNameView()
+            case .welcome:
+                SignUpWelcomeView()
             case .pinFlow, .resetPasscode:
                 PINFlowView()
-            case .petName:
-                PetSelectionView()
             case .login:
                 PINLoginView()
             }
         }
         .transition(.opacity)
-        .animation(.easeInOut(duration: 0.3), value: authManager.authState)
+        .animation(.easeInOut(duration: 0.25), value: authManager.authState)
+        .alert(copy.accountBlocked, isPresented: $authManager.isBlockedAlert) {
+            Button(copy.ok, role: .cancel) { authManager.isBlockedAlert = false }
+        } message: {
+            Text(authManager.blockedMessage)
+        }
     }
 }
 
@@ -41,4 +43,6 @@ struct AuthenticationFlow: View {
     AuthenticationFlow()
         .environmentObject(AuthManager())
         .environmentObject(LanguageManager())
+        .environmentObject(AppRouter())
+        .environmentObject(AppGate())
 }

@@ -29,6 +29,10 @@ struct MapView: View {
 
     // Fog of War
     @State private var fogZones: [Zone] = []
+    /// The playable circle. Nil until the server sends one — and while it is
+    /// nil the map keeps its older fog, where the zones themselves are the
+    /// holes in the blackout.
+    @State private var zoneCoverage: ZoneCoverageConfig?
     @State private var pendingUnlock: ZoneUnlockInfo? = nil
     @State private var showUnlockPopup = false
 
@@ -72,6 +76,19 @@ struct MapView: View {
     @State private var checkInProgress: Double = 0.0
     @State private var checkInRemainingSeconds: Int = 0
     @State private var checkInTimer: Timer? = nil
+    /// When the current dwell began. The countdown is measured against this
+    /// rather than counted down tick by tick — which is what let it freeze:
+    /// a suspended app's timer doesn't fire, so the count stopped and picked
+    /// up again from the same number when the player came back.
+    @State private var dwellStartedAt: Date?
+    /// Keeps the app running long enough to send the final request if the
+    /// player leaves mid-dwell.
+    @State private var dwellBackgroundTask: UIBackgroundTaskIdentifier = .invalid
+    /// A check-in that finished while the app was in the background, held
+    /// until the player is back to see how it went.
+    @State private var pendingCheckInOutcome: (success: Bool, message: String)?
+    @Environment(\.scenePhase) private var scenePhase
+    private static let dwellDuration: TimeInterval = 30
     @State private var nearbyFetchWorkItem: DispatchWorkItem? = nil
     @State private var lastNearbyFetchDate: Date? = nil
 
@@ -80,19 +97,32 @@ struct MapView: View {
 
     private let fraudStore = FraudEvidenceStore()
 
+    /// A tapped nearby check-in alert, waiting for its place to load.
+    @ObservedObject private var nearbyAlerts = NearbyAlertPush.shared
+    @State private var showNearbyAlertsPrimer = false
+
+    /// Set in Settings. Hides landmarks the player has already found, which
+    /// otherwise stay pinned for good and pile up as the count grows.
+    @AppStorage(MapPreferences.showsDiscoveredLandmarksKey)
+    private var showsDiscoveredLandmarks = true
+
     /// Merchants the player is allowed to see: only those inside an unlocked
     /// zone. Everything else sits on ground the map has blacked out, so a pin
     /// there would point at somewhere they can't go.
     private var visibleLocations: [NearbyLocationResponse] {
-        let real = ZoneVisibility.inUnlockedZones(locations, zones: fogZones)
+        var shown = ZoneVisibility.inUnlockedZones(locations, zones: fogZones)
 
         #if DEBUG
         // Appended after the zone filter on purpose: the test landmark should
         // show up whether or not the surrounding zone is unlocked.
-        if let fixture = debugLandmark { return real + [fixture] }
+        if let fixture = debugLandmark { shown.append(fixture) }
         #endif
 
-        return real
+        guard !showsDiscoveredLandmarks else { return shown }
+        // Found landmarks only. An undiscovered one is still a mystery pin —
+        // the thing the player is out looking for — and everything that isn't
+        // a landmark is somewhere they can still check in.
+        return shown.filter { !($0.isLandmark && discoveries.isDiscovered($0)) }
     }
 
     #if DEBUG
@@ -145,6 +175,7 @@ struct MapView: View {
                 lockedLandmarkKeys: discoveries.lockedKeys(in: visibleLocations),
                 bossKeys: bossKeys,
                 zones: fogZones,
+                coverage: zoneCoverage,
                 bossZones: bossZoneStore.zones,
                 isArabic: languageManager.currentLanguage == .arabic,
                 isCheckingIn: isDwelling,
@@ -161,7 +192,14 @@ struct MapView: View {
                     // Widen the merchant fetch when the view grows, then trigger
                     // a nearby fetch if the camera was dragged far enough.
                     handleZoomChange()
-                    handleMapDrag(cameraState.center)
+                    // Panning deliberately fetches nothing. `/locations/nearby`
+                    // is read by the server as "the player is standing here" —
+                    // it answers with `newly_unlocked_zone` — so handing it a
+                    // camera centre unlocked zones by dragging the map. Pins
+                    // are loaded around the player instead, at a radius wide
+                    // enough for the current zoom, and anything outside an
+                    // unlocked zone is filtered out before it can be drawn
+                    // anyway. Do not reintroduce a fetch from here.
                 },
                 onTapLocation: { location in
                     selectedLocation = location
@@ -376,6 +414,10 @@ struct MapView: View {
                 } else {
                     BottomCheckInCard(
                         merchant: location.asMerchant,
+                        distanceMeters: locationManager.currentLocation.map {
+                            LandmarkGeofence.distance(from: $0.coordinate, to: location)
+                        },
+                        radiusMeters: Double(location.radius_meters),
                         isLoading: isValidating,
                         onCheckIn: { beginCheckIn(location) },
                         onClose: { withAnimation(.easeInOut) { selectedLocation = nil } }
@@ -422,6 +464,16 @@ struct MapView: View {
             }
 
         }
+        .onChange(of: scenePhase) { phase in
+            guard phase == .active else { return }
+            // A dwell that ran out while the app was suspended submits now;
+            // one still going just catches its countdown up.
+            if isDwelling { checkInTick() }
+            if let outcome = pendingCheckInOutcome {
+                pendingCheckInOutcome = nil
+                showCheckInOutcome(success: outcome.success, message: outcome.message)
+            }
+        }
         .onAppear {
             locationManager.requestPermission()
             // `requestPermission` only fires the authorization callback (and so
@@ -435,6 +487,21 @@ struct MapView: View {
             // with the server: pulls its record, replays anything it never
             // acknowledged.
             discoveries.load()
+            openNearbyAlert()
+        }
+        // Tried again whenever the pins change: a tap that cold-launched the
+        // app arrives long before the place it names has been fetched.
+        .onChange(of: nearbyAlerts.pending) { _ in openNearbyAlert() }
+        .onChange(of: locations.count) { _ in openNearbyAlert() }
+        .sheet(isPresented: $showNearbyAlertsPrimer) {
+            NearbyAlertsPrimerSheet(
+                isEnglish: languageManager.currentLanguage == .english,
+                onTurnOn: {
+                    showNearbyAlertsPrimer = false
+                    NearbyAlertManager.shared.requestAlwaysOrOpenSettings()
+                },
+                onNotNow: { showNearbyAlertsPrimer = false }
+            )
         }
         .bossFlow(
             destination: $bossDestination,
@@ -543,35 +610,16 @@ struct MapView: View {
         return Int(min(max(halfSpan.rounded(.up), 5), 50))
     }
 
-    /// Zooming out doesn't move the centre, so `handleMapDrag` never fires for
-    /// it — but the view can now show far more ground than the last fetch
-    /// covered. Refetch once the visible radius has meaningfully outgrown it.
+    /// Zooming out exposes ground the last fetch's radius didn't cover, so it
+    /// asks again with a wider one. The screen decides the radius; the player
+    /// decides the centre. Those were the same call before, which is what let
+    /// a drag report a position the player was nowhere near.
     private func handleZoomChange() {
         let radius = fetchRadiusKM
         guard Double(radius) > Double(max(lastFetchRadiusKM, 1)) * 1.5 else { return }
+        guard let coordinate = cameraLocation?.coordinate else { return }
 
-        scheduleNearbyFetch(
-            CLLocationCoordinate2D(
-                latitude: visibleRegion.centerLat,
-                longitude: visibleRegion.centerLng
-            ),
-            ignoringDistance: true
-        )
-    }
-
-    private func handleMapDrag(_ newCenter: CLLocationCoordinate2D) {
-        guard let lastCenter = lastFetchCenter else {
-            scheduleNearbyFetch(newCenter)
-            return
-        }
-
-        let old = CLLocation(latitude: lastCenter.latitude, longitude: lastCenter.longitude)
-        let new = CLLocation(latitude: newCenter.latitude, longitude: newCenter.longitude)
-        let distanceKM = old.distance(from: new) / 1000
-
-        if distanceKM >= 5 {
-            scheduleNearbyFetch(newCenter)
-        }
+        scheduleNearbyFetch(coordinate, ignoringDistance: true)
     }
 
     /// Where to point the camera. Falls back to the raw fix so a position the
@@ -634,6 +682,38 @@ struct MapView: View {
                 zoom: 11
             )
             showAlert = true
+        }
+    }
+
+    /// Opens the card for the place a tapped alert named, once it's among the
+    /// pins. A grouped alert names none, and the map already centres on the
+    /// player by itself.
+    private func openNearbyAlert() {
+        guard let request = nearbyAlerts.current, !isDwelling else { return }
+        switch request {
+        case .area:
+            nearbyAlerts.clear()
+        case .location(let id):
+            guard let location = visibleLocations.first(where: { $0.id == id && !$0.isLandmark }) else { return }
+            nearbyAlerts.clear()
+            withAnimation(.easeInOut) {
+                focusOn = MapCameraFocus(latitude: location.latitude, longitude: location.longitude, zoom: 16)
+                selectedLocation = location
+            }
+        }
+    }
+
+    /// The "Always" explainer, after a first successful check-in. Waits out
+    /// the success banner so the two don't land on top of each other, and is
+    /// marked as shown the moment it appears — swiping it away counts as
+    /// "not now".
+    private func offerNearbyAlertsIfDue() {
+        guard NearbyAlertManager.shared.shouldOfferPrimer,
+              UIApplication.shared.applicationState == .active else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+            guard NearbyAlertManager.shared.shouldOfferPrimer else { return }
+            NearbyAlertManager.shared.markPrimerShown()
+            showNearbyAlertsPrimer = true
         }
     }
 
@@ -733,11 +813,13 @@ struct MapView: View {
         ServiceModel.shared.fetchZones { result in
             DispatchQueue.main.async {
                 switch result {
-                case .success(let zones):
-                    fogZones = zones
+                case .success(let response):
+                    fogZones = response.zones
+                    zoneCoverage = response.config
                 case .failure(let error):
                     print("⚠️ Zones unavailable:", error.localizedDescription)
                     fogZones = []
+                    zoneCoverage = nil
                 }
             }
         }
@@ -810,6 +892,17 @@ struct MapView: View {
         }
 
         selectedLocation = location
+
+        // A hidden gem is picked up, not stayed at. The pre-check only exists
+        // to vet a location before committing the player to the 30-second
+        // dwell, so with no dwell there's nothing for it to protect — go
+        // straight to the real call. The server still checks the player is in
+        // range on that call, so presence is enforced either way.
+        if location.isHiddenGem {
+            submitFinalCheckIn()
+            return
+        }
+
         isValidating = true
 
         // Step 1: Lightweight server pre-check (dryRun)
@@ -843,6 +936,10 @@ struct MapView: View {
 
     private func cancelDwell() {
         stopCheckInTimer()
+        dwellStartedAt = nil
+        // Background location is for the dwell only — never left on after it.
+        locationManager.setBackgroundUpdates(false)
+        endDwellBackgroundTask()
         isSubmittingFinalCheckIn = false
         isValidating = false
         checkInProgress = 0
@@ -872,10 +969,13 @@ struct MapView: View {
 
                 switch result {
                 case .success:
-                    successMessage = "Check-in successful!"
-                    showSuccessAlert = true
-                    showAlert = false
+                    presentCheckInOutcome(
+                        success: true,
+                        message: location.isHiddenGem ? "Collected!" : "Check-in successful!"
+                    )
                     print("✅ Check-in submitted successfully")
+                    NearbyAlertManager.shared.recordCheckIn(locationId: location.id)
+                    offerNearbyAlertsIfDue()
                     let oldKingId = selectedLocation?.king_user_id
                     let locId = selectedLocation?.id
                     let locName = selectedLocation?.name ?? ""
@@ -884,19 +984,39 @@ struct MapView: View {
                         checkDethroned(locationId: lid, locationName: locName)
                     }
 
+                    // A gem is collected once and then it's gone. The server
+                    // stops sending it, but only on the next fetch — which is
+                    // why it used to sit there until the app was restarted.
+                    // Dropped here so the pin goes as the card closes.
+                    if location.isHiddenGem {
+                        locations.removeAll { $0.uniqueKey == location.uniqueKey }
+                        if selectedLocation?.uniqueKey == location.uniqueKey {
+                            selectedLocation = nil
+                        }
+                    }
+
+                    // Ended before the refetch, not after: nearby fetches are
+                    // held off while a dwell is running, so the refetch below
+                    // was being silently skipped.
                     cancelDwell()
+
+                    // Then re-read the area regardless: a check-in changes
+                    // cooldowns and can change who holds a place, and the
+                    // distance gate would otherwise skip this.
+                    performNearbyFetch(userLocation.coordinate, ignoringDistance: true)
                 case .failure(let error):
-                    errorMessage = error.localizedDescription
-                    showAlert = true
-                    showSuccessAlert = false
+                    presentCheckInOutcome(success: false, message: error.localizedDescription)
                     cancelDwell()
                 }
             }
         } else {
             isValidating = false
             isSubmittingFinalCheckIn = false
-            errorMessage = locationUnavailableMessage
-            showAlert = true
+            presentCheckInOutcome(success: false, message: locationUnavailableMessage)
+            // This path never ended the dwell, leaving the card stuck on
+            // "Verifying". With background location tied to the dwell it would
+            // also have left location running with the app closed.
+            cancelDwell()
         }
     }
 
@@ -904,8 +1024,15 @@ struct MapView: View {
         withAnimation {
             isDwelling = true
         }
+        dwellStartedAt = Date()
         checkInProgress = 0
-        checkInRemainingSeconds = 30
+        checkInRemainingSeconds = Int(Self.dwellDuration)
+
+        // Leaving the app mustn't stop the check-in. Location keeps running so
+        // the position sent at the end is where the player really is, and the
+        // background task keeps the final request alive.
+        locationManager.setBackgroundUpdates(true)
+        beginDwellBackgroundTask()
 
         stopCheckInTimer()
         checkInTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
@@ -920,14 +1047,57 @@ struct MapView: View {
 
     private func checkInTick() {
         DispatchQueue.main.async {
-            guard isDwelling else { return }
-            checkInRemainingSeconds = max(checkInRemainingSeconds - 1, 0)
-            checkInProgress = min(1.0, checkInProgress + (1.0 / 30.0))
+            guard isDwelling, let start = dwellStartedAt else { return }
+            // Measured, not counted: a tick that never fired costs nothing,
+            // because the next one reads the clock and lands on the right
+            // number.
+            let remaining = max(0, Self.dwellDuration - Date().timeIntervalSince(start))
+            checkInRemainingSeconds = Int(remaining.rounded(.up))
+            checkInProgress = min(1.0, 1.0 - remaining / Self.dwellDuration)
 
-            if checkInRemainingSeconds <= 0 {
+            if remaining <= 0 {
                 stopCheckInTimer()
                 submitFinalCheckIn()
             }
+        }
+    }
+
+    private func beginDwellBackgroundTask() {
+        endDwellBackgroundTask()
+        dwellBackgroundTask = UIApplication.shared.beginBackgroundTask(withName: "check-in") {
+            // Out of time. With location running this is rare; if it happens,
+            // the dwell is caught up and submitted when the app is next opened.
+            endDwellBackgroundTask()
+        }
+    }
+
+    private func endDwellBackgroundTask() {
+        guard dwellBackgroundTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(dwellBackgroundTask)
+        dwellBackgroundTask = .invalid
+    }
+
+    /// Shows how a check-in went — or, if it finished with the app in the
+    /// background, holds it for the player's return. The banner dismisses
+    /// itself after a few seconds, so shown to a locked screen it would be
+    /// gone before anyone looked.
+    private func presentCheckInOutcome(success: Bool, message: String) {
+        if UIApplication.shared.applicationState == .active {
+            showCheckInOutcome(success: success, message: message)
+        } else {
+            pendingCheckInOutcome = (success, message)
+        }
+    }
+
+    private func showCheckInOutcome(success: Bool, message: String) {
+        if success {
+            successMessage = message
+            showSuccessAlert = true
+            showAlert = false
+        } else {
+            errorMessage = message
+            showAlert = true
+            showSuccessAlert = false
         }
     }
 
@@ -1063,7 +1233,10 @@ struct MerchantMarkerView: View {
     @State private var pulse = false
     
     var markerColor: Color {
-        if merchant.type ?? "".lowercased() == "hidden_gems" {
+        // `merchant.type ?? "".lowercased()` read as `type ?? ("".lowercased())`
+        // — the lowercasing landed on the default, not on the value, so the
+        // comparison was case-sensitive against whatever the server sent.
+        if merchant.isHiddenGem {
             return .yellow
         }
         return isPartner ? .purple : .green
@@ -1190,11 +1363,42 @@ struct CheckInProgressCard: View {
 
 struct BottomCheckInCard: View {
     let merchant: MerchantLocation
+    /// Straight-line distance from the player to the pin; nil until there's
+    /// a location fix, in which case no range badge is shown at all.
+    var distanceMeters: Double? = nil
+    /// `radius_meters` from the nearby API. Only drives the badge — the
+    /// server still decides on the check-in call, so GPS drift near the edge
+    /// can't let anyone in or lock them out.
+    var radiusMeters: Double = 0
     var isLoading: Bool = false
     let onCheckIn: () -> Void
     /// Dismisses the card. Only clears the selection — tapping this pin again,
     /// or any other, brings it straight back.
     var onClose: (() -> Void)? = nil
+
+    /// "85 m" up close, "1.2 km" further out.
+    static func formatted(_ meters: Double) -> String {
+        meters < 1000 ? "\(Int(meters.rounded())) m" : String(format: "%.1f km", meters / 1000)
+    }
+
+    @State private var showDirectionsChoice = false
+
+    private enum DirectionsApp { case apple, google }
+
+    /// Both are https links: iOS hands them to the Maps / Google Maps app when
+    /// it's installed, and Google's falls through to the browser when it isn't.
+    private func openDirections(_ app: DirectionsApp) {
+        let destination = "\(merchant.coordinate.latitude),\(merchant.coordinate.longitude)"
+        let urlString: String
+        switch app {
+        case .apple:
+            urlString = "https://maps.apple.com/?daddr=\(destination)&dirflg=d"
+        case .google:
+            urlString = "https://www.google.com/maps/dir/?api=1&destination=\(destination)"
+        }
+        guard let url = URL(string: urlString) else { return }
+        UIApplication.shared.open(url)
+    }
 
     var body: some View {
         VStack {
@@ -1251,20 +1455,42 @@ struct BottomCheckInCard: View {
                             .font(.system(size: 14))
                             .foregroundColor(.gray)
                         
-                        HStack(spacing: 4) {
-                            Image(systemName: "checkmark.circle.fill")
-                                .resizable()
-                                .frame(width: 16, height: 16)
-                                .foregroundColor(.green)
-                            Text("In Range")
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundColor(.green)
+                        if let distance = distanceMeters {
+                            let inRange = distance <= radiusMeters
+                            HStack(spacing: 4) {
+                                Image(systemName: inRange ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                    .resizable()
+                                    .frame(width: 16, height: 16)
+                                Text(inRange ? "In Range" : "Out of Range · \(Self.formatted(distance)) away")
+                                    .font(.system(size: 12, weight: .bold))
+                            }
+                            .foregroundColor(inRange ? .green : .orange)
                         }
                     }
-                    
+
                     Spacer()
+
+                    Button(action: { showDirectionsChoice = true }) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.triangle.turn.up.right.diamond.fill")
+                            Text("Directions")
+                        }
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(.blue)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .background(Capsule().fill(Color.blue.opacity(0.12)))
+                    }
+                    .fixedSize()
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .confirmationDialog("Directions to \(merchant.name)", isPresented: $showDirectionsChoice, titleVisibility: .visible) {
+                        Button("Apple Maps") { openDirections(.apple) }
+                        Button("Google Maps") { openDirections(.google) }
+                        Button("Cancel", role: .cancel) {}
+                    }
                 }
-                
+                .fixedSize(horizontal: false, vertical: true)
+
                 Button(action: {
                     onCheckIn()
                 }) {
@@ -1273,8 +1499,13 @@ struct BottomCheckInCard: View {
                             ProgressView()
                                 .progressViewStyle(CircularProgressViewStyle(tint: .white))
                         } else {
-                            Image(systemName: "location.fill")
-                            Text("Check In (+\(merchant.xpReward) XP)")
+                            // A hidden gem is picked up once and gone; every
+                            // other pin is somewhere you return to on a
+                            // cooldown. Same call underneath, different promise.
+                            Image(systemName: merchant.isHiddenGem ? "sparkles" : "location.fill")
+                            Text(merchant.isHiddenGem
+                                 ? "Collect (+\(merchant.xpReward) XP)"
+                                 : "Check In (+\(merchant.xpReward) XP)")
                                 .font(.system(size: 16, weight: .bold))
                         }
                     }
@@ -1338,6 +1569,8 @@ struct MerchantLocation: Identifiable {
     // Polygon boundary (for rendering)
     let boundaryPolygon: [PolygonPoint]?
     let type: String?
+
+    var isHiddenGem: Bool { SaayrLocationType.isHiddenGem(type) }
 }
 
 extension NearbyLocationResponse {
