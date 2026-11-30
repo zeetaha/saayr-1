@@ -300,7 +300,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = SAAYR/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "SAAYR Staging";
+				INFOPLIST_KEY_CFBundleDisplayName = SAAYR;
 				INFOPLIST_KEY_LSApplicationCategoryType = "";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "SAAYR reads your step count from HealthKit to validate activity-based challenges and ensure fair battle completion.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "SAAYR does not write health data. This string is required by Apple when the HealthKit entitlement is present.";
@@ -347,7 +347,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = SAAYR/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "SAAYR Staging";
+				INFOPLIST_KEY_CFBundleDisplayName = SAAYR;
 				INFOPLIST_KEY_LSApplicationCategoryType = "";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "SAAYR reads your step count from HealthKit to validate activity-based challenges and ensure fair battle completion.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "SAAYR does not write health data. This string is required by Apple when the HealthKit entitlement is present.";

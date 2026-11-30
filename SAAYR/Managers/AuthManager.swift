@@ -238,8 +238,10 @@ class AuthManager: ObservableObject {
                             // Production: OTP is sent via SMS, response likely has
                             // `{"success": true}` with no `otp` key.
                             if let otp = json["otp"] as? String {
+                                // Never logged: this is the code that signs
+                                // the user in, and print() is not compiled out
+                                // of release builds.
                                 self.otp = otp
-                                print("✅ OTP (dev):", otp)
                             }
                             // Any successful response → go to OTP input
                             self.authState = self.authState == .forgotPasscode ? .resetPasscode : .otpVerification
