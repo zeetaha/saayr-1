@@ -771,6 +771,7 @@ struct ActiveMatchView: View {
             }
         }
         .onAppear {
+            EventTracker.shared.track(.screenView(.pvp, screen: .pvpMatch))
             match = initialMatch ?? userManager.activeMatchData
             if match != nil { startPoll() }
         }

@@ -121,6 +121,7 @@ struct LeaderboardFullView: View {
         }
         .navigationBarHidden(true)
         .onAppear {
+            EventTracker.shared.track(.screenView(.leaderboard))
             fetchLeaderboardPage(page: 1)
             fetchWeeklyTop3()
         }

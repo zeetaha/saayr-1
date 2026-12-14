@@ -185,7 +185,8 @@ class AuthManager: ObservableObject {
             queue: .main
         ) { [weak self] notification in
             guard let self else { return }
-            self.logout()
+            // The token no longer works, so queued events can't be sent.
+            self.logout(sendPendingEvents: false)
             self.blockedMessage = notification.object as? String
                 ?? "Your account has been blocked. Please contact support."
             self.isBlockedAlert = true
@@ -198,7 +199,7 @@ class AuthManager: ObservableObject {
             queue: .main
         ) { [weak self] _ in
             guard let self else { return }
-            self.logout()
+            self.logout(sendPendingEvents: false)
             self.errorMessage = "Session expired. Please log in again."
         }
 
@@ -1095,7 +1096,13 @@ class AuthManager: ObservableObject {
     
     // MARK: - Logout
     
-    func logout() {
+    /// `sendPendingEvents`: send this player's queued behaviour events with
+    /// their token before it's cleared (false when the token is already dead).
+    func logout(sendPendingEvents: Bool = true) {
+        // First, while the token is still this player's: the server credits
+        // events to whoever's token carries them.
+        EventTracker.shared.userSigningOut(sendPending: sendPendingEvents)
+
         // Notify server (fire‑and‑forget — always clear local state)
         ServiceModel.shared.postRequest(endpoint: WebService.authLogout) { _ in }
 
