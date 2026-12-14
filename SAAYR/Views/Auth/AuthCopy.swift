@@ -109,6 +109,7 @@ struct AuthCopy {
     var copied: String         { t("Copied", "تم النسخ") }
     var copyCode: String       { t("Copy invite code", "انسخ رمز الدعوة") }
     var followUs: String       { t("Follow us", "تابعنا على حساباتنا") }
+    var logOut: String         { t("Log out", "تسجيل الخروج") }
 
     /// The share sheet text, from the Waitlist notes. Follows the app language.
     func shareMessage(code: String) -> String {

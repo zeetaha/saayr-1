@@ -140,6 +140,24 @@ struct AuthPrimaryButton: View {
     }
 }
 
+/// "Button / Tertiary / Large": a full-width label with no fill, such as
+/// Spot Reserved's Log out.
+struct AuthTertiaryButton: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .authText(.bodyBold)
+                .foregroundColor(AuthTheme.prompt)
+                .frame(maxWidth: .infinity, minHeight: AuthTheme.buttonHeight)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(AuthPressStyle())
+    }
+}
+
 struct AuthPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label

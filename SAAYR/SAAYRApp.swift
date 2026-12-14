@@ -284,6 +284,10 @@ struct SAAYRApp: App {
                 if !appGate.isLocked { enterApp() }
             } else {
                 didEnterApp = false
+                // Signed out (or not yet in): nothing of the last account may
+                // carry over to the next one, and the next one starts on Home.
+                userManager.reset()
+                router.show(.home)
                 // User logged out — stop receiving HealthKit background wakes
                 HealthKitManager.shared.stopBackgroundDelivery()
                 NearbyAlertManager.shared.signedOut()
@@ -313,6 +317,9 @@ struct SAAYRApp: App {
     private func enterApp() {
         guard !didEnterApp else { return }
         didEnterApp = true
+        // Loaded here, not only by Home: a player can land on another tab
+        // (Welcome opens the map) and go to Profile without Home appearing.
+        userManager.fetchAllUserData()
         setupHealthKit()
         setupNotifications()
         NearbyAlertManager.shared.signedIn()

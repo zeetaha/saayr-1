@@ -9,7 +9,8 @@
 //
 //  The invite code comes from `GET /user/referral-info` (the profile's
 //  `referral_code` if that fails), the name from the profile. Share opens
-//  the native share sheet with the text from the Waitlist notes.
+//  the native share sheet with the text from the Waitlist notes. Log out at
+//  the bottom signs out and returns to Join.
 //
 
 import SwiftUI
@@ -46,7 +47,10 @@ struct SpotReservedView: View {
             .padding(.vertical, 16)
             .padding(.horizontal, 14)
         } footer: {
-            EmptyView()
+            // "Spot Reserved — Log out": back to Join, no confirmation.
+            AuthTertiaryButton(title: copy.logOut) {
+                authManager.logout()
+            }
         }
         .onAppear {
             name = authManager.tempFullName
