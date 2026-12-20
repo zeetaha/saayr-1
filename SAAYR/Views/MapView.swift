@@ -202,6 +202,7 @@ struct MapView: View {
                     // anyway. Do not reintroduce a fetch from here.
                 },
                 onTapLocation: { location in
+                    EventTracker.shared.track(.featureUsed(.map, .openLocation))
                     selectedLocation = location
                 }
             )
@@ -444,6 +445,7 @@ struct MapView: View {
                 }
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
                 .zIndex(100)
+                .onAppear { EventTracker.shared.track(.screenView(.zoneUnlock)) }
             }
 
             // MARK: Landmark Reveal
@@ -474,6 +476,9 @@ struct MapView: View {
                 showCheckInOutcome(success: outcome.success, message: outcome.message)
             }
         }
+        // screen_view for a landmark's or a hidden item's details, whichever
+        // card the selection opens (a tap, or a nearby alert).
+        .onChange(of: selectedLocation?.id) { _ in trackDetailsOpened(selectedLocation) }
         .onAppear {
             locationManager.requestPermission()
             // `requestPermission` only fires the authorization callback (and so
@@ -555,6 +560,21 @@ struct MapView: View {
 
     // MARK: Helpers
 
+
+    /// Which details card a selection opens decides the feature: see the
+    /// branch under "Bottom Check-In".
+    private func trackDetailsOpened(_ location: NearbyLocationResponse?) {
+        guard let location else { return }
+        if discoveries.isLocked(location) {
+            EventTracker.shared.track(.screenView(.landmark))
+        } else if location.isBossTarget {
+            return
+        } else if location.isLandmark {
+            EventTracker.shared.track(.screenView(.landmark))
+        } else if location.isHiddenGem {
+            EventTracker.shared.track(.screenView(.hiddenItem))
+        }
+    }
     private func statusText() -> String {
         if isSubmittingFinalCheckIn {
             return "Submitting check-in..."

@@ -72,6 +72,7 @@ struct PVPPaymentDialog: View {
             }
         }
         .onAppear {
+            EventTracker.shared.track(.screenView(.pvp, screen: .pvpPayment))
             applePayHandler.onResult = { success, paymentId, errorMsg in
                 if success, let pid = paymentId {
                     startMatchFlow(paymentId: pid)

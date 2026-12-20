@@ -57,6 +57,10 @@ struct GroupsView: View {
     private var copy: GroupsCopy { GroupsCopy(isEnglish: isEnglish) }
     private var isEnglish: Bool { languageManager.currentLanguage == .english }
 
+    /// Coming back from a group page re-runs onAppear; the list is counted
+    /// once per time Groups is opened.
+    @State private var trackedOpen = false
+
     var body: some View {
         NavigationStack(path: $path) {
             root
@@ -75,6 +79,10 @@ struct GroupsView: View {
         }
         .tint(GroupStyle.palm)
         .onAppear {
+            if !trackedOpen {
+                trackedOpen = true
+                EventTracker.shared.track(.screenView(.group, screen: .groupList))
+            }
             store.loadMine()
             openInvitedGroup()
         }

@@ -59,6 +59,10 @@ struct ContentView: View {
                     .tag(4)
             }
             .accentColor(.blue)
+            // screen_view for the tabs that are feature screens, each time
+            // one is opened (not when a pushed screen pops back to it).
+            .onAppear { trackTabOpened(router.selectedTab) }
+            .onChange(of: router.selectedTab) { trackTabOpened($0) }
         }
         .fullScreenCover(isPresented: $showPVPPayment) {
             ActiveMatchView(isPresented: $showPVPPayment)
@@ -108,6 +112,15 @@ struct ContentView: View {
         UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .first?.windows.first?.safeAreaInsets.top ?? 0
+    }
+
+    /// The tabs that are a feature's main screen (`BehaviorFeature`).
+    private func trackTabOpened(_ tab: Int) {
+        switch AppRouter.Tab(rawValue: tab) {
+        case .map: EventTracker.shared.track(.screenView(.map))
+        case .rewards: EventTracker.shared.track(.screenView(.rewards))
+        default: break
+        }
     }
 }
 

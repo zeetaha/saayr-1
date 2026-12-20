@@ -251,6 +251,9 @@ struct SAAYRApp: App {
         }
         .onChange(of: scenePhase) { phase in
             if phase == .active {
+                // Starts a behaviour-events session if one is due. A launch
+                // in the background never gets here, so it never counts.
+                EventTracker.shared.appBecameActive()
                 // An app left open across launch day unlocks on return.
                 appGate.check()
                 if !trackingRequested {
@@ -266,6 +269,9 @@ struct SAAYRApp: App {
                     #endif
                 }
             } else if phase == .background || phase == .inactive {
+                // Only a real trip to the background counts towards a new
+                // session; permission prompts and the share sheet go inactive.
+                if phase == .background { EventTracker.shared.appEnteredBackground() }
                 HealthKitManager.shared.stopLiveTracking()
                 #if DEBUG
                 BossLiveFeedDebug.stop()
@@ -281,9 +287,14 @@ struct SAAYRApp: App {
         }
         .onChange(of: authManager.authState) { state in
             if state == .authenticated {
+                EventTracker.shared.userSignedIn()
                 if !appGate.isLocked { enterApp() }
             } else {
                 didEnterApp = false
+                // Signed out (or not yet in): nothing of the last account may
+                // carry over to the next one, and the next one starts on Home.
+                userManager.reset()
+                router.show(.home)
                 // User logged out — stop receiving HealthKit background wakes
                 HealthKitManager.shared.stopBackgroundDelivery()
                 NearbyAlertManager.shared.signedOut()
@@ -313,6 +324,9 @@ struct SAAYRApp: App {
     private func enterApp() {
         guard !didEnterApp else { return }
         didEnterApp = true
+        // Loaded here, not only by Home: a player can land on another tab
+        // (Welcome opens the map) and go to Profile without Home appearing.
+        userManager.fetchAllUserData()
         setupHealthKit()
         setupNotifications()
         NearbyAlertManager.shared.signedIn()

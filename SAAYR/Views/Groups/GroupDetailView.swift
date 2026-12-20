@@ -22,6 +22,10 @@ struct GroupDetailView: View {
     @EnvironmentObject var toasts: GroupsToastCenter
 
     @State private var tab = 0
+    @State private var trackedOpen = false
+    /// The feed tab has been counted since it was last opened. Coming back
+    /// from the admin screen doesn't open it again; switching tabs does.
+    @State private var feedCounted = false
     @State private var showReport = false
     @State private var showLeaveConfirm = false
 
@@ -38,7 +42,13 @@ struct GroupDetailView: View {
                 }
             }
         }
-        .onAppear { store.loadDetail(groupID) }
+        .onAppear {
+            if !trackedOpen {
+                trackedOpen = true
+                EventTracker.shared.track(.screenView(.group, screen: .groupPage))
+            }
+            store.loadDetail(groupID)
+        }
         .onDisappear { store.closeLive() }
         .sheet(isPresented: $showReport) {
             GroupReportSheet(copy: copy) { reason in
@@ -47,6 +57,14 @@ struct GroupDetailView: View {
                 }
             }
         }
+    }
+
+    /// screen_view for the group feed, which is the first of the two tabs a
+    /// member sees.
+    private func trackFeedIfShown() {
+        guard tab == 0, !feedCounted else { return }
+        feedCounted = true
+        EventTracker.shared.track(.screenView(.groupFeed))
     }
 
     /// Only a member has a feed, a board or a stream to open — asking for
@@ -76,9 +94,22 @@ struct GroupDetailView: View {
         // The feed, the board and the stream are asked for as soon as there
         // is a group and the player is in it — which can be on first draw, or
         // later, when a pending request is approved while the screen is open.
-        .onAppear { if group.isJoined { openJoinedContent() } }
+        .onAppear {
+            if group.isJoined {
+                openJoinedContent()
+                trackFeedIfShown()
+            }
+        }
         .onChange(of: group.isJoined) { joined in
-            if joined { openJoinedContent() }
+            if joined {
+                openJoinedContent()
+                trackFeedIfShown()
+            }
+        }
+        // The feed is tab 0; going back to it opens it again.
+        .onChange(of: tab) { newTab in
+            if newTab != 0 { feedCounted = false }
+            if group.isJoined { trackFeedIfShown() }
         }
         .refreshable {
             store.loadDetail(groupID)

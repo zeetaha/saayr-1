@@ -205,8 +205,17 @@ struct ProfileView: View {
         .onAppear {
             fullName = userManager.userData.fullName ?? ""
             email = userManager.userData.email ?? ""
+            userManager.fetchAllUserData()
             fetchSupportUnreadCount()
             openGroupsForInviteIfNeeded()
+        }
+        // The fields are copies; keep them in step when the data arrives or
+        // changes after this screen appeared, unless they're being edited.
+        .onChange(of: userManager.userData.fullName) { newValue in
+            if !isEditing { fullName = newValue ?? "" }
+        }
+        .onChange(of: userManager.userData.email) { newValue in
+            if !isEditing { email = newValue ?? "" }
         }
         .onChange(of: invites.pendingGroup?.id) { _ in openGroupsForInviteIfNeeded() }
         // Groups is a stack of its own, not one screen — it gets the full

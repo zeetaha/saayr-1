@@ -13,20 +13,30 @@ class UserManager: ObservableObject {
     @Published var leaderboardNextResetAt: Date? = nil
         
         
-    @Published var userData: UserData = UserData(
-        fullName: "",
-        email: "",
-        phoneNumber: "",
-        petName: "",
-        petType: "",
-        totalXP: 0,
-        checkInStreak: 0, pvpWins: 0,
-        checkInLogs: [],
-        city: "",
-        transactions: [],
-        achievements: [],
-        groups: [], points: 0, pet_stage: 0, text_of_progress: "",current_percentage: 0.0
-    )
+    @Published var userData: UserData = UserManager.blankUserData
+
+    /// What the screens show before a player's data has loaded.
+    private static var blankUserData: UserData {
+        UserData(
+            fullName: "",
+            email: "",
+            phoneNumber: "",
+            petName: "",
+            petType: "",
+            totalXP: 0,
+            checkInStreak: 0, pvpWins: 0,
+            checkInLogs: [],
+            city: "",
+            transactions: [],
+            achievements: [],
+            groups: [], points: 0, pet_stage: 0, text_of_progress: "",current_percentage: 0.0
+        )
+    }
+
+    /// Bumped on every sign-out. A request started for one account checks it
+    /// before saving, so a reply that lands after a sign-out (or after the
+    /// next account has signed in) is dropped instead of shown.
+    private var session = 0
 
 
         private var cancellables = Set<AnyCancellable>()
@@ -86,6 +96,7 @@ class UserManager: ObservableObject {
     // MARK: - Fetch All User Data
     func fetchAllUserData() {
         DispatchQueue.main.async { self.isLoadingData = true }
+        let session = self.session
         // First, fetch profile
         fetchProfile { [weak self] profile in
             guard let self = self, let profile = profile else { return }
@@ -96,6 +107,7 @@ class UserManager: ObservableObject {
 
                 // Update userData only once both profile and dashboard are ready
                 DispatchQueue.main.async {
+                    guard self.session == session else { return }
                     self.userData = UserData.fromProfileAndDashboard(profile: profile, dashboard: dashboard)
                     self.isLoadingData = false
                 }
@@ -104,15 +116,31 @@ class UserManager: ObservableObject {
             self.fetchLeaderboard { leaderboardResponse in
                 guard let leaderboardResponse = leaderboardResponse else { return }
 
-                self.updateLeaderboard(from: leaderboardResponse.leaderboard)
-
                 let resetDate = Self.parseISODate(leaderboardResponse.next_reset_at)
                 DispatchQueue.main.async {
+                    guard self.session == session else { return }
+                    self.updateLeaderboard(from: leaderboardResponse.leaderboard)
                     self.leaderboardNextResetAt = resetDate
                 }
             }
 
             self.fetchMyMatch()
+        }
+    }
+
+    /// Forgets the signed-out player: their profile, stats, leaderboard and
+    /// match. Without this the next account to sign in saw the previous
+    /// one's data until something happened to reload it.
+    func reset() {
+        DispatchQueue.main.async {
+            self.session += 1
+            self.userData = Self.blankUserData
+            self.isLoadingData = true
+            self.leaderboardUsers = []
+            self.leaderboardNextResetAt = nil
+            self.activeMatchStatus = false
+            self.activeMatchData = nil
+            self.activePVPSession = false
         }
     }
 
@@ -156,12 +184,14 @@ class UserManager: ObservableObject {
 
     // MARK: - Fetch My PVP Match
     func fetchMyMatch() {
+        let session = self.session
         ServiceModel.shared.getRequest(endpoint: WebService.myMatch) { [weak self] result in
             switch result {
             case .success(let data):
                 do {
                     let decoded = try JSONDecoder().decode(FullMatchResponse.self, from: data)
                     DispatchQueue.main.async {
+                        guard self?.session == session else { return }
                         if decoded.success && decoded.data?.status == "in_progress" {
                             self?.activeMatchStatus = true
                             self?.activeMatchData = decoded.data

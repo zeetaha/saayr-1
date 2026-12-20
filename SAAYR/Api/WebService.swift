@@ -51,6 +51,9 @@ class WebService {
     /// codes are entered at sign-up, via `complete-signup`'s `referral_code`.
     static var referralInfo = baseUrl + "user/referral-info"
 
+    // MARK: - Behaviour events (see EventTracker)
+    static var events = baseUrl + "events"
+
     // MARK: - Locations
     static var nearBy  = baseUrl + "locations/nearby"
     static var checkIn = baseUrl + "locations/check-in"

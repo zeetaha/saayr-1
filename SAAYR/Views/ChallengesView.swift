@@ -67,6 +67,11 @@ struct ChallengesView: View {
     @State private var dailyDeadline: Date? = nil
     @State private var weeklyDeadline: Date? = nil
     @State private var bossDestination: BossDestination? = nil
+    /// For `challenge_shown`: where the list sits on screen, and whether it's
+    /// really being looked at (this tab, app active, no boss screen on top).
+    @EnvironmentObject var router: AppRouter
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var listFrame: CGRect = .zero
 
     private let oneTimeColor = Color(hex: "#059669")
     private let dailyColor   = Color(hex: "#7C3AED")
@@ -144,6 +149,14 @@ struct ChallengesView: View {
                     }
                     .padding(.bottom, 20)
                 }
+                .background(
+                    GeometryReader { proxy in
+                        Color.clear
+                            .onAppear { listFrame = proxy.frame(in: .global) }
+                            .onChange(of: proxy.frame(in: .global)) { listFrame = $0 }
+                    }
+                )
+                .environment(\.challengeViewport, challengeViewport)
             }
         }
         .bossFlow(
@@ -284,6 +297,15 @@ struct ChallengesView: View {
 
     // MARK: - Challenge Section
 
+    /// The list's visible area while it's really on screen, else nil.
+    private var challengeViewport: CGRect? {
+        guard router.selectedTab == AppRouter.Tab.challenges.rawValue,
+              scenePhase == .active,
+              bossDestination == nil,
+              listFrame.height > 0 else { return nil }
+        return listFrame
+    }
+
     @ViewBuilder
     private func challengeSection(title: String,
                                   group: ChallengeGroup, accentColor: Color,
@@ -359,6 +381,9 @@ struct ChallengesView: View {
                         ChallengeCard(challenge: challenge,
                                       accentColor: accentColor,
                                       iconIndex: index)
+                        .challengeSighting(missionId: challenge.mission_id,
+                                           position: index,
+                                           isCompleted: challenge.isCompleted)
                     }
                 }
                 .padding(.horizontal, 20)
@@ -588,4 +613,5 @@ private struct ChallengeCard: View {
     ChallengesView(previewData: ChallengesResponse(daily: mockDaily, weekly: mockWeekly, onetime: mockOneTime))
         .environmentObject(LanguageManager())
         .environmentObject(UserManager())
+        .environmentObject(AppRouter())
 }

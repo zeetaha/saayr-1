@@ -113,6 +113,7 @@ struct BossFlowPresenter: ViewModifier {
                     // straight in rather than making them find it again.
                     onGoLive: { self.destination = .battle(bossID: bossID) }
                 )
+                .onAppear { EventTracker.shared.track(.screenView(.boss, screen: .bossWaitlist)) }
 
             case .battle(let bossID):
                 BossBattleView(
@@ -121,6 +122,7 @@ struct BossFlowPresenter: ViewModifier {
                     onClose: { self.destination = nil },
                     onEnded: { _ in self.destination = .rewards(bossID: bossID) }
                 )
+                .onAppear { EventTracker.shared.track(.screenView(.boss, screen: .bossBattle)) }
 
             case .rewards(let bossID):
                 BossRewardsView(
@@ -150,6 +152,7 @@ struct BossFlowPresenter: ViewModifier {
                         }
                     }
                 )
+                .onAppear { EventTracker.shared.track(.screenView(.boss, screen: .bossRewards)) }
             }
         }
     }
